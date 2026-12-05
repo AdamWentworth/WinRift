@@ -83,12 +83,11 @@ func (r *Repository) FindAccountAlias(ctx context.Context, platform, gameName, t
 		`SELECT
 			puuid,
 			platform,
-			argMax(game_name, updated_at) AS game_name,
+			game_name,
 			tag_line,
-			max(last_seen_at) AS last_seen_at
+			last_seen_at
 		FROM riot_account_aliases FINAL
-		WHERE platform = ? AND game_name_normalized = ? AND tag_line = ?
-		GROUP BY puuid, platform, tag_line
+		PREWHERE platform = ? AND game_name_normalized = ? AND tag_line = ?
 		ORDER BY last_seen_at DESC
 		LIMIT 1`,
 		platform,
@@ -123,7 +122,7 @@ func (r *Repository) LatestRankSnapshot(ctx context.Context, platform, puuid, qu
 			fetched_at,
 			expires_at
 		FROM summoner_rank_snapshots FINAL
-		WHERE platform = ? AND puuid = ? AND queue_type = ?
+		PREWHERE platform = ? AND puuid = ? AND queue_type = ?
 		ORDER BY fetched_at DESC
 		LIMIT 1`,
 		platform,
@@ -176,7 +175,7 @@ func (r *Repository) summonerProfileStatsFromSummary(ctx context.Context, platfo
 			first_seen_at,
 			last_seen_at
 		FROM summoner_profile_summary FINAL
-		WHERE platform = ? AND puuid = ? AND queue_id = ?
+		PREWHERE platform = ? AND puuid = ? AND queue_id = ?
 		ORDER BY compiled_at DESC
 		LIMIT 1`,
 		platform,
@@ -632,7 +631,7 @@ func (r *Repository) summonerTopChampionsFromSummary(ctx context.Context, platfo
 			deaths,
 			assists
 		FROM summoner_champion_summary FINAL
-		WHERE platform = ? AND puuid = ? AND queue_id = ?
+		PREWHERE platform = ? AND puuid = ? AND queue_id = ?
 		ORDER BY games DESC, wins / games DESC, champion_id ASC
 		LIMIT ?`,
 		platform,
@@ -738,7 +737,7 @@ func (r *Repository) summonerTopChampionRolesFromSummary(ctx context.Context, pl
 			deaths,
 			assists
 		FROM summoner_champion_role_summary FINAL
-		WHERE platform = ? AND puuid = ? AND queue_id = ?
+		PREWHERE platform = ? AND puuid = ? AND queue_id = ?
 		ORDER BY games DESC, wins / games DESC, champion_id ASC, role ASC
 		LIMIT ?`,
 		platform,
@@ -852,7 +851,7 @@ func (r *Repository) summonerRecentMatchesFromSummary(ctx context.Context, platf
 			game_start_timestamp,
 			duration_seconds
 		FROM summoner_recent_match_summary FINAL
-		WHERE platform = ? AND puuid = ? AND queue_id = ?
+		PREWHERE platform = ? AND puuid = ? AND queue_id = ?
 		ORDER BY game_start_timestamp DESC, match_id DESC
 		LIMIT ?`,
 		platform,
@@ -990,8 +989,8 @@ func (r *Repository) summonerBuildsFromSummary(ctx context.Context, platform, pu
 			sum(deaths) AS deaths,
 			sum(assists) AS assists
 		FROM summoner_build_summary FINAL
-		WHERE platform = ? AND puuid = ? AND queue_id = ?
-			AND champion_id > 0
+		PREWHERE platform = ? AND puuid = ? AND queue_id = ?
+		WHERE champion_id > 0
 			AND (final_items_signature != '' OR core3_signature != '')
 		GROUP BY
 			champion_id,

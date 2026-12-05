@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"winrift/core/internal/analytics"
@@ -222,49 +221,27 @@ func (s Server) buildChampionPageBundle(ctx context.Context, request championPag
 		"patch":       buildRequest.Patch,
 		"rank_bucket": buildRequest.RankBucket,
 	}
-	queryCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	var (
 		buildAdvice map[string]any
 		guide       clickhouse.ChampionGuideData
 		index       clickhouse.ChampionGuideIndex
 		roleRates   []clickhouse.ChampionRoleRate
-		wg          sync.WaitGroup
-		mu          sync.Mutex
-		firstErr    error
 	)
-	run := func(fn func(context.Context) error) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if err := fn(queryCtx); err != nil {
-				mu.Lock()
-				if firstErr == nil {
-					firstErr = err
-					cancel()
-				}
-				mu.Unlock()
-			}
-		}()
-	}
-	run(func(ctx context.Context) error {
+	err := runConcurrentReads(ctx, func(ctx context.Context) error {
 		var err error
-		buildAdvice, guide, err = s.buildAdviceResponseWithGuide(ctx, buildRequest, request.GuideMinGames, request.GuideLimit)
+		buildAdvice, guide, err = s.buildAdviceResponseWithGuide(ctx, buildRequest, request.GuideMinGames, request.GuideLimit, true)
 		return err
-	})
-	run(func(ctx context.Context) error {
+	}, func(ctx context.Context) error {
 		var err error
 		index, err = s.repo.QueryChampionGuideIndex(ctx, indexFilters, request.IndexMinGames, request.IndexLimit)
 		return err
-	})
-	run(func(ctx context.Context) error {
+	}, func(ctx context.Context) error {
 		var err error
 		roleRates, err = s.repo.ChampionRoleRatesForPatch(ctx, []uint16{buildRequest.ChampionID}, request.QueueID, buildRequest.Patch)
 		return err
 	})
-	wg.Wait()
-	if firstErr != nil {
-		return nil, firstErr
+	if err != nil {
+		return nil, err
 	}
 	response := map[string]any{
 		"filters": map[string]any{
@@ -364,11 +341,11 @@ func parseBuildAdviceRequest(query url.Values) (buildAdviceRequest, string) {
 }
 
 func (s Server) buildAdviceResponse(ctx context.Context, request buildAdviceRequest) (map[string]any, error) {
-	response, _, err := s.buildAdviceResponseWithGuide(ctx, request, request.ChampionMinGames, 8)
+	response, _, err := s.buildAdviceResponseWithGuide(ctx, request, request.ChampionMinGames, 8, false)
 	return response, err
 }
 
-func (s Server) buildAdviceResponseWithGuide(ctx context.Context, request buildAdviceRequest, guideMinGames, guideLimit int) (map[string]any, clickhouse.ChampionGuideData, error) {
+func (s Server) buildAdviceResponseWithGuide(ctx context.Context, request buildAdviceRequest, guideMinGames, guideLimit int, fullGuide bool) (map[string]any, clickhouse.ChampionGuideData, error) {
 	matchupRequest := itemSlotAnalyticsRequest{
 		Key:                      "matchup",
 		ChampionID:               request.ChampionID,
@@ -393,54 +370,70 @@ func (s Server) buildAdviceResponseWithGuide(ctx context.Context, request buildA
 	championRequest.OpponentChampionID = 0
 	championRequest.MinGames = request.ChampionMinGames
 
-	matchupSlots := []scopedItemSlotRow{}
-	var err error
-	if request.OpponentChampionID > 0 {
-		matchupSlots, err = s.queryScopedItemSlots(ctx, matchupRequest)
-		if err != nil {
-			return nil, clickhouse.ChampionGuideData{}, err
-		}
-	}
-	championSlots, err := s.queryScopedItemSlots(ctx, championRequest)
-	if err != nil {
-		return nil, clickhouse.ChampionGuideData{}, err
-	}
 	openingItemCosts, err := s.openingItemCosts(ctx, request.ItemContext)
 	if err != nil {
 		return nil, clickhouse.ChampionGuideData{}, err
 	}
-	buildFilters := map[string]string{
+	championFilters := map[string]string{
 		"champion_id":          strconv.Itoa(int(request.ChampionID)),
 		"role":                 request.Role,
 		"opponent_champion_id": "",
 		"patch":                request.Patch,
 		"rank_bucket":          request.RankBucket,
 	}
-	matchupBuilds := []clickhouse.BuildRow{}
-	matchupStartingLoadouts := []clickhouse.StartingItemLoadoutRow{}
-	if request.OpponentChampionID > 0 {
-		buildFilters["opponent_champion_id"] = strconv.Itoa(int(request.OpponentChampionID))
-		matchupBuilds, err = s.repo.QueryBuilds(ctx, buildFilters, request.MinGames, 8)
-		if err != nil {
-			return nil, clickhouse.ChampionGuideData{}, err
+	var (
+		matchupSlots, championSlots                       []scopedItemSlotRow
+		matchupBuilds, championBuilds                     []clickhouse.BuildRow
+		matchupStartingLoadouts, championStartingLoadouts []clickhouse.StartingItemLoadoutRow
+		guide                                             clickhouse.ChampionGuideData
+	)
+	loadMatchup := func(ctx context.Context) error {
+		if request.OpponentChampionID == 0 {
+			return nil
 		}
-		matchupStartingLoadouts, err = s.repo.QueryStartingItemLoadouts(ctx, buildFilters, request.ItemContext, openingItemCosts, request.MinGames, request.OptionLimit)
+		var err error
+		matchupSlots, err = s.queryScopedItemSlots(ctx, matchupRequest)
 		if err != nil {
-			return nil, clickhouse.ChampionGuideData{}, err
+			return err
 		}
+		matchupFilters := cloneStringMap(championFilters)
+		matchupFilters["opponent_champion_id"] = strconv.Itoa(int(request.OpponentChampionID))
+		matchupBuilds, err = s.repo.QueryBuilds(ctx, matchupFilters, request.MinGames, 8)
+		if err != nil {
+			return err
+		}
+		matchupStartingLoadouts, err = s.repo.QueryStartingItemLoadouts(ctx, matchupFilters, request.ItemContext, openingItemCosts, request.MinGames, request.OptionLimit)
+		return err
 	}
-	championFilters := cloneStringMap(buildFilters)
-	championFilters["opponent_champion_id"] = ""
-	championStartingLoadouts, err := s.repo.QueryStartingItemLoadouts(ctx, championFilters, request.ItemContext, openingItemCosts, request.ChampionMinGames, request.OptionLimit)
-	if err != nil {
-		return nil, clickhouse.ChampionGuideData{}, err
+	loadChampion := func(ctx context.Context) error {
+		var err error
+		championSlots, err = s.queryScopedItemSlots(ctx, championRequest)
+		if err != nil {
+			return err
+		}
+		championStartingLoadouts, err = s.repo.QueryStartingItemLoadouts(ctx, championFilters, request.ItemContext, openingItemCosts, request.ChampionMinGames, request.OptionLimit)
+		if err != nil {
+			return err
+		}
+		championBuilds, err = s.repo.QueryBuilds(ctx, championFilters, request.ChampionMinGames, 8)
+		return err
 	}
-	championBuilds, err := s.repo.QueryBuilds(ctx, championFilters, request.ChampionMinGames, 8)
-	if err != nil {
-		return nil, clickhouse.ChampionGuideData{}, err
+	loadGuide := func(ctx context.Context) error {
+		var err error
+		if fullGuide {
+			guide, err = s.repo.QueryChampionGuide(ctx, championFilters, guideMinGames, guideLimit)
+		} else {
+			guide, err = s.repo.QueryChampionBuildGuide(ctx, championFilters, guideMinGames, guideLimit)
+		}
+		return err
 	}
-	guide, err := s.repo.QueryChampionGuide(ctx, championFilters, guideMinGames, guideLimit)
-	if err != nil {
+	if fullGuide {
+		for _, read := range []func(context.Context) error{loadMatchup, loadChampion, loadGuide} {
+			if err := read(ctx); err != nil {
+				return nil, clickhouse.ChampionGuideData{}, err
+			}
+		}
+	} else if err := runConcurrentReads(ctx, loadMatchup, loadChampion, loadGuide); err != nil {
 		return nil, clickhouse.ChampionGuideData{}, err
 	}
 	notes := buildAdviceNotes(request.OpponentChampionID > 0, matchupSlots, championSlots)

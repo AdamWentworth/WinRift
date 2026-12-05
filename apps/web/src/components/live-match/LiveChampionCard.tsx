@@ -148,9 +148,7 @@ function ChampionRecordBlock({ stats }: { stats?: ChampionRecord }) {
       <div className="champion-performance stats-missing">
         <div className="stat-block-title">Champion</div>
         <div className="stat-chip-grid">
-          <StatChip label="Games" value="0" primary />
-          <StatChip label="Champ WR" value="--" />
-          <StatChip label="KDA" value="--" />
+          <StatChip label="Stats unavailable" value="—" primary />
         </div>
       </div>
     );

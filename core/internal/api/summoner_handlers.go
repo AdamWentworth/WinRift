@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -37,32 +38,53 @@ func (s Server) summonerProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	queueID := uint16(analytics.RankedSoloQueueID)
-	stats, err := s.repo.SummonerProfileStats(r.Context(), alias.Platform, alias.PUUID, queueID)
+	var (
+		stats            clickhouse.SummonerProfileStats
+		topChampions     []clickhouse.ChampionPerformance
+		topChampionRoles []clickhouse.ChampionPerformance
+		recentMatches    []clickhouse.SummonerRecentMatch
+		topBuilds        []clickhouse.SummonerBuildRecord
+		summonerSnapshot *clickhouse.SummonerAccountSnapshot
+		rank             analytics.RankSnapshot
+		hasRank          bool
+	)
+	err = runConcurrentReads(r.Context(), func(ctx context.Context) error {
+		var err error
+		stats, err = s.repo.SummonerProfileStats(ctx, alias.Platform, alias.PUUID, queueID)
+		if err != nil {
+			return err
+		}
+		topChampions, err = s.repo.SummonerTopChampions(ctx, alias.Platform, alias.PUUID, queueID, 24)
+		if err != nil {
+			return err
+		}
+		rank, err = s.repo.LatestRankSnapshot(ctx, alias.Platform, alias.PUUID, "RANKED_SOLO_5x5")
+		hasRank = err == nil
+		if clickhouse.IsNoRows(err) {
+			return nil
+		}
+		return err
+	}, func(ctx context.Context) error {
+		var err error
+		topChampionRoles, err = s.repo.SummonerTopChampionRoles(ctx, alias.Platform, alias.PUUID, queueID, 60)
+		if err != nil {
+			return err
+		}
+		summonerSnapshot = s.summonerAccountSnapshot(ctx, alias.Platform, alias.PUUID)
+		return nil
+	}, func(ctx context.Context) error {
+		var err error
+		recentMatches, err = s.repo.SummonerRecentMatches(ctx, alias.Platform, alias.PUUID, queueID, 20)
+		if err != nil {
+			return err
+		}
+		topBuilds, err = s.repo.SummonerBuilds(ctx, alias.Platform, alias.PUUID, queueID, 36)
+		return err
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	topChampions, err := s.repo.SummonerTopChampions(r.Context(), alias.Platform, alias.PUUID, queueID, 24)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	topChampionRoles, err := s.repo.SummonerTopChampionRoles(r.Context(), alias.Platform, alias.PUUID, queueID, 60)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	recentMatches, err := s.repo.SummonerRecentMatches(r.Context(), alias.Platform, alias.PUUID, queueID, 20)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	topBuilds, err := s.repo.SummonerBuilds(r.Context(), alias.Platform, alias.PUUID, queueID, 36)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	summonerSnapshot := s.summonerAccountSnapshot(r.Context(), alias.Platform, alias.PUUID)
 	response := map[string]any{
 		"account":          accountAliasResponse(alias),
 		"summary":          summonerProfileStatsResponse(stats),
@@ -74,12 +96,8 @@ func (s Server) summonerProfile(w http.ResponseWriter, r *http.Request) {
 	if summonerSnapshot != nil {
 		response["summoner"] = summonerAccountSnapshotResponse(*summonerSnapshot)
 	}
-	rank, err := s.repo.LatestRankSnapshot(r.Context(), alias.Platform, alias.PUUID, "RANKED_SOLO_5x5")
-	if err == nil {
+	if hasRank {
 		response["rank"] = rankSnapshotResponse(rank)
-	} else if !clickhouse.IsNoRows(err) {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
 	}
 	s.writeCachedJSON(w, http.StatusOK, cacheKey, summonerProfileResponseCacheTTL, response)
 }

@@ -9,6 +9,8 @@ runs="${WINRIFT_PERF_RUNS:-3}"
 strict_thresholds="${WINRIFT_PERF_STRICT:-0}"
 perf_patch="${WINRIFT_PERF_PATCH:-}"
 jsonl_path="${WINRIFT_PERF_JSONL:-}"
+live_riot_id="${WINRIFT_PERF_LIVE_RIOT_ID:-}"
+live_platform="${WINRIFT_PERF_LIVE_PLATFORM:-NA1}"
 
 failures=0
 warnings=0
@@ -31,8 +33,9 @@ check_endpoint() {
   local path="$2"
   local max_total_ms="$3"
   local min_bytes="$4"
+  local check_live_stats="${5:-0}"
   local url="${base_url}${path}"
-  local body_file metrics status ttfb total size total_ms ttfb_ms
+  local body_file metrics status ttfb total size total_ms ttfb_ms coverage
   local total_values=()
   local ttfb_values=()
   local size_values=()
@@ -43,9 +46,11 @@ check_endpoint() {
   body_file="$(mktemp)"
   trap 'rm -f "${body_file}"' RETURN
 
-  for _ in $(seq 1 "${warmups}"); do
-    curl -fsS --max-time "${timeout_seconds}" -o /dev/null "${url}" >/dev/null || true
-  done
+  if (( ! check_live_stats )); then
+    for _ in $(seq 1 "${warmups}"); do
+      curl -fsS --max-time "${timeout_seconds}" -o /dev/null "${url}" >/dev/null || true
+    done
+  fi
 
   for _ in $(seq 1 "${runs}"); do
     if ! metrics="$(curl -sS --max-time "${timeout_seconds}" -o "${body_file}" -w '%{http_code} %{time_starttransfer} %{time_total} %{size_download}' "${url}")"; then
@@ -68,6 +73,26 @@ check_endpoint() {
       printf 'FAIL %-28s tiny-response status=%s total=%sms ttfb=%sms bytes=%s min_bytes=%s url=%s\n' "${name}" "${status}" "${total_ms}" "${ttfb_ms}" "${size}" "${min_bytes}" "${url}" >&2
       failures=$((failures + 1))
       return
+    fi
+
+    if (( check_live_stats )); then
+      if ! coverage="$(python3 -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as body:
+    game = json.load(body)
+participants = game.get("participants", [])
+if not game.get("gameId") or not participants:
+    sys.exit("Response has no active match roster")
+covered = sum(bool((player.get("championStats") or {}).get("games")) for player in participants)
+if not covered:
+    sys.exit("Active match returned without champion stats for any participant")
+print(f"{covered}/{len(participants)}")
+' "${body_file}")"; then
+        printf 'FAIL %-28s invalid live match sample total=%sms\n' "${name}" "${total_ms}" >&2
+        failures=$((failures + 1))
+        return
+      fi
+      printf 'INFO %-28s champion_stats=%s total=%sms\n' "${name}" "${coverage}" "${total_ms}"
     fi
 
     total_values+=("${total_ms}")
@@ -100,6 +125,20 @@ check_endpoint() {
 }
 
 printf 'WinRift perf smoke base_url=%s patch=%s warmups=%s runs=%s strict_thresholds=%s\n' "${base_url}" "${perf_patch}" "${warmups}" "${runs}" "${strict_thresholds}"
+
+if [[ -n "${live_riot_id}" ]]; then
+  if [[ "${live_riot_id}" != ?*'#'?* ]]; then
+    echo 'WINRIFT_PERF_LIVE_RIOT_ID must be in Name#Tag format.' >&2
+    exit 1
+  fi
+  live_query="$(python3 -c '
+import sys
+from urllib.parse import urlencode
+name, tag = sys.argv[1].rsplit("#", 1)
+print(urlencode({"gameName": name, "tagLine": tag, "platform": sys.argv[2]}))
+' "${live_riot_id}" "${live_platform}")"
+  check_endpoint 'Live match' "/api/live-game?${live_query}" 4000 2 1
+fi
 
 while IFS='|' read -r name path max_total_ms min_bytes; do
   [[ -z "${name}" || "${name}" =~ ^# ]] && continue

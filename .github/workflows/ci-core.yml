@@ -7,6 +7,7 @@ on:
     paths:
       - "core/**"
       - "ops/clickhouse/**"
+      - "ops/perf-smoke.sh"
       - "ops/prod/**"
       - ".github/workflows/ci-core.yml"
       - ".dockerignore"

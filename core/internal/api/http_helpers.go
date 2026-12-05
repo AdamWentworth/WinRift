@@ -14,6 +14,26 @@ import (
 	"winrift/core/internal/riot"
 )
 
+func runConcurrentReads(ctx context.Context, reads ...func(context.Context) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var wg sync.WaitGroup
+	var once sync.Once
+	var firstErr error
+	for _, read := range reads {
+		wg.Go(func() {
+			if err := read(ctx); err != nil {
+				once.Do(func() {
+					firstErr = err
+					cancel()
+				})
+			}
+		})
+	}
+	wg.Wait()
+	return firstErr
+}
+
 func uniqueStrings(values []string) []string {
 	seen := map[string]bool{}
 	out := make([]string, 0, len(values))

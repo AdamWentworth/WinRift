@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,6 +17,59 @@ import (
 	"winrift/core/internal/config"
 	"winrift/core/internal/riot"
 )
+
+func TestConcurrentReadsOverlapAndCancelOnError(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	started := make(chan struct{})
+	finished := make(chan struct{})
+	want := errors.New("read failed")
+	err := runConcurrentReads(ctx, func(ctx context.Context) error {
+		close(started)
+		<-ctx.Done()
+		close(finished)
+		return ctx.Err()
+	}, func(ctx context.Context) error {
+		select {
+		case <-started:
+			return want
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	if !errors.Is(err, want) {
+		t.Fatalf("concurrent reads returned %v, want %v", err, want)
+	}
+	select {
+	case <-finished:
+	default:
+		t.Fatal("concurrent reads returned before the canceled read finished")
+	}
+}
+
+func TestLiveChampionStatsDeadlineAndTimeout(t *testing.T) {
+	participant := map[string]any{"puuid": "live-player", "championId": float64(266)}
+	game := map[string]any{"participants": []any{participant}}
+	started := time.Now()
+	var queryDeadline time.Time
+	readStats := func(ctx context.Context, platform string, keys []clickhouse.ChampionPerformanceKey) (map[string]clickhouse.ChampionPerformance, error) {
+		queryDeadline, _ = ctx.Deadline()
+		want := clickhouse.ChampionPerformanceKey{PUUID: "live-player", ChampionID: 266, QueueID: 420}
+		if platform != "NA1" || len(keys) != 1 || keys[0] != want {
+			t.Fatalf("champion stats lookup = %s %+v, want NA1 %+v", platform, keys, want)
+		}
+		return nil, context.DeadlineExceeded
+	}
+	if enrichLiveGameChampionStats(context.Background(), game, "NA1", readStats) {
+		t.Fatal("timed-out champion stats lookup reported success")
+	}
+	if queryDeadline.Before(started.Add(500*time.Millisecond)) || queryDeadline.After(time.Now().Add(500*time.Millisecond)) {
+		t.Fatalf("champion stats deadline = %v, want 500 ms after the lookup starts", queryDeadline)
+	}
+	if _, ok := participant["championStats"]; ok {
+		t.Fatal("timed-out champion stats lookup added stats to a participant")
+	}
+}
 
 func TestWriteRiotErrorMapsAuthFailureToUnavailable(t *testing.T) {
 	recorder := httptest.NewRecorder()

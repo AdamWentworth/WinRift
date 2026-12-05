@@ -727,6 +727,7 @@ describe('App', () => {
     expect(screen.getByText('66.7%')).toBeInTheDocument();
     expect(screen.getByText('4.50')).toBeInTheDocument();
     expect(screen.getByText('7.0 / 3.0 / 6.5')).toBeInTheDocument();
+    expect(screen.getByText('Stats unavailable')).toBeInTheDocument();
     queryClient.clear();
   });
 

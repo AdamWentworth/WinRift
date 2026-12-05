@@ -57,6 +57,22 @@ Private-LAN targets:
 | Bundled champion page | 500 ms |
 | Representative exact matchup | 750 ms |
 
+## Live Match Lookup
+
+Core CI checks that champion stats use one query against `summoner_champion_summary` and that the lookup uses a 500 ms deadline. The web test covers the unavailable-stats state.
+
+To measure the full live API request, supply a Riot ID with a ranked match in progress. Use a player with stored champion history so the probe can verify enrichment.
+
+```bash
+WINRIFT_PERF_BASE_URL=http://SERVER_LAN_IP:8000 \
+WINRIFT_PERF_LIVE_RIOT_ID='Player Name#Tag' \
+WINRIFT_PERF_LIVE_PLATFORM=NA1 \
+WINRIFT_PERF_STRICT=1 \
+ops/perf-smoke.sh
+```
+
+The live sample reports roster coverage and full request time with a 4,000 ms budget. It measures the first live request and requires champion stats for at least one participant. A 404 or a roster without champion stats fails the sample. The live probe runs only when a Riot ID is supplied. In API logs, `live game champion stats` reports the database lookup time separately as `duration_ms`.
+
 ## Full Champion/Patch Audit
 
 `ops/prod/champion-page-perf-audit.py` tests the actual canonical request used by the frontend for every champion across every selectable patch.

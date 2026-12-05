@@ -731,8 +731,8 @@ func TestSummonerRankLeaderboardUsesIdentityAndProfileSummaries(t *testing.T) {
 	repo := &Repository{db: db}
 	now := time.Date(2026, 5, 31, 12, 0, 0, 0, time.UTC)
 
-	mock.ExpectQuery("(?s)FROM summoner_rank_snapshots FINAL.*FROM riot_account_aliases FINAL.*FROM summoner_account_snapshots FINAL.*FROM summoner_identity_summary FINAL.*FROM summoner_profile_summary FINAL").
-		WithArgs("NA1", rankedSoloQueueType, "NA1", "NA1", "NA1", "NA1", uint16(420), 25).
+	mock.ExpectQuery(`(?s)FROM summoner_rank_snapshots FINAL.*FROM riot_account_aliases FINAL.*puuid IN \(SELECT puuid FROM latest_rank\).*LIMIT \?`).
+		WithArgs("NA1", rankedSoloQueueType, "NA1", 25).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"puuid",
 			"platform",
@@ -747,22 +747,36 @@ func TestSummonerRankLeaderboardUsesIdentityAndProfileSummaries(t *testing.T) {
 			"latest_fetched_at",
 			"expires_at",
 			"latest_seen_at",
+		}).AddRow("puuid-1", "NA1", "Old Name", "OLD", "MASTER", "I", 88, 120, 90, "MASTER+", now, now.Add(time.Hour), now).
+			AddRow("puuid-2", "NA1", "Alias Only", "NA1", "DIAMOND", "I", 75, 110, 99, "DIAMOND", now, now.Add(time.Hour), now))
+
+	mock.ExpectQuery(`(?s)WITH \[\?, \?\] AS ids.*FROM summoner_account_snapshots FINAL.*puuid IN ids.*FROM summoner_identity_summary FINAL.*puuid IN ids.*FROM summoner_profile_summary FINAL.*puuid IN ids`).
+		WithArgs("puuid-1", "puuid-2", "NA1", "NA1", "NA1", uint16(420)).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"puuid",
+			"game_name",
+			"tag_line",
+			"last_seen_at",
 			"profile_icon_id",
 			"summoner_level",
 			"stored_games",
 			"stored_wins",
-		}).AddRow("puuid-1", "NA1", "Example", "NA1", "MASTER", "I", 88, 120, 90, "MASTER+", now, now.Add(time.Hour), now, 456, 321, 42, 24))
+		}).AddRow("puuid-2", "", "", time.Unix(0, 0), 0, 0, 0, 0).
+			AddRow("puuid-1", "Example", "NA1", now.Add(time.Minute), 456, 321, 42, 24))
 
 	rows, err := repo.SummonerRankLeaderboard(context.Background(), "NA1", 25)
 	if err != nil {
 		t.Fatalf("summoner rank leaderboard: %v", err)
 	}
-	if len(rows) != 1 {
-		t.Fatalf("rows = %d; want 1", len(rows))
+	if len(rows) != 2 {
+		t.Fatalf("rows = %d; want 2", len(rows))
 	}
 	row := rows[0]
-	if row.GameName != "Example" || row.ProfileIconID != 456 || row.StoredGames != 42 || row.StoredWins != 24 {
+	if row.PUUID != "puuid-1" || row.GameName != "Example" || row.TagLine != "NA1" || row.ProfileIconID != 456 || row.StoredGames != 42 || row.StoredWins != 24 || !row.LastSeenAt.Equal(now.Add(time.Minute)) {
 		t.Fatalf("leaderboard row = %+v; want identity/profile summary data", row)
+	}
+	if row := rows[1]; row.PUUID != "puuid-2" || row.GameName != "Alias Only" || !row.LastSeenAt.Equal(now) {
+		t.Fatalf("second leaderboard row = %+v; want the original alias and rank order", row)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)
@@ -816,6 +830,43 @@ func TestSummonerTopChampionsUsesSummaryReadModel(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+func TestChampionPerformanceBatchesSummaryKeys(t *testing.T) {
+	db, mock, cleanup := newMockRepository(t)
+	defer cleanup()
+	repo := &Repository{db: db}
+
+	mock.ExpectQuery(`FROM summoner_champion_summary FINAL WHERE platform = \? AND \(queue_id, puuid, champion_id\) IN \(\(\?, \?, \?\), \(\?, \?, \?\), \(\?, \?, \?\)\)`).
+		WithArgs("NA1", uint16(420), "player-one", uint16(266), uint16(420), "player-two", uint16(103), uint16(420), "unknown-player", uint16(266)).
+		WillReturnRows(sqlmock.NewRows([]string{"queue_id", "puuid", "champion_id", "games", "wins", "kills", "deaths", "assists"}).
+			AddRow(420, "player-two", 103, 2, 1, 4, 0, 8).
+			AddRow(420, "player-one", 266, 8, 6, 40, 24, 32))
+
+	stats, err := repo.ChampionPerformance(context.Background(), "NA1", []ChampionPerformanceKey{
+		{PUUID: " player-one ", ChampionID: 266, QueueID: 420},
+		{PUUID: "player-one", ChampionID: 266, QueueID: 420},
+		{PUUID: "player-two", ChampionID: 103, QueueID: 420},
+		{PUUID: "unknown-player", ChampionID: 266, QueueID: 420},
+		{PUUID: "", ChampionID: 266, QueueID: 420},
+	})
+	if err != nil {
+		t.Fatalf("champion performance: %v", err)
+	}
+	if len(stats) != 2 {
+		t.Fatalf("got %d summary rows, want 2", len(stats))
+	}
+	first := stats[ChampionPerformanceKeyString("player-one", 266, 420)]
+	if first.Games != 8 || first.Losses != 2 || first.AvgKills != 5 || first.KDA != 3 || first.WinRate != 0.75 {
+		t.Fatalf("first player stats = %+v", first)
+	}
+	second := stats[ChampionPerformanceKeyString("player-two", 103, 420)]
+	if second.Games != 2 || second.KDA != 12 {
+		t.Fatalf("second player stats = %+v", second)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 

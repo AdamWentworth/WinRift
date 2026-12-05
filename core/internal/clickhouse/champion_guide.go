@@ -379,6 +379,14 @@ func (r *Repository) queryChampionGuideIndexSummary(ctx context.Context, filters
 }
 
 func (r *Repository) QueryChampionGuide(ctx context.Context, filters map[string]string, minGames, limit int) (ChampionGuideData, error) {
+	return r.queryChampionGuide(ctx, filters, minGames, limit, true)
+}
+
+func (r *Repository) QueryChampionBuildGuide(ctx context.Context, filters map[string]string, minGames, limit int) (ChampionGuideData, error) {
+	return r.queryChampionGuide(ctx, filters, minGames, limit, false)
+}
+
+func (r *Repository) queryChampionGuide(ctx context.Context, filters map[string]string, minGames, limit int, fullGuide bool) (ChampionGuideData, error) {
 	if minGames <= 0 {
 		minGames = 5
 	}
@@ -420,16 +428,23 @@ func (r *Repository) QueryChampionGuide(ctx context.Context, filters map[string]
 		summary, err = r.queryChampionGuideSummary(ctx, filters, minGames)
 		return err
 	})
-	run(func(ctx context.Context) error {
-		var err error
-		toughest, err = r.queryChampionGuideMatchups(ctx, filters, minGames, limit, true)
-		return err
-	})
-	run(func(ctx context.Context) error {
-		var err error
-		best, err = r.queryChampionGuideMatchups(ctx, filters, minGames, limit, false)
-		return err
-	})
+	if fullGuide {
+		run(func(ctx context.Context) error {
+			var err error
+			toughest, err = r.queryChampionGuideMatchups(ctx, filters, minGames, limit, true)
+			return err
+		})
+		run(func(ctx context.Context) error {
+			var err error
+			best, err = r.queryChampionGuideMatchups(ctx, filters, minGames, limit, false)
+			return err
+		})
+		run(func(ctx context.Context) error {
+			var err error
+			skills, err = r.queryChampionGuideSkillOrders(ctx, filters, minGames, limit)
+			return err
+		})
+	}
 	run(func(ctx context.Context) error {
 		var err error
 		runes, err = r.queryChampionGuideSignatures(ctx, filters, "rune_signature", minGames, limit)
@@ -438,11 +453,6 @@ func (r *Repository) QueryChampionGuide(ctx context.Context, filters map[string]
 	run(func(ctx context.Context) error {
 		var err error
 		spells, err = r.queryChampionGuideSignatures(ctx, filters, "spell_signature", minGames, limit)
-		return err
-	})
-	run(func(ctx context.Context) error {
-		var err error
-		skills, err = r.queryChampionGuideSkillOrders(ctx, filters, minGames, limit)
 		return err
 	})
 	run(func(ctx context.Context) error {

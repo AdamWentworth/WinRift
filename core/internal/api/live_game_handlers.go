@@ -14,6 +14,8 @@ import (
 	"winrift/core/internal/riot"
 )
 
+const liveChampionStatsTimeout = 500 * time.Millisecond
+
 func (s Server) liveGame(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	gameName := query.Get("gameName")
@@ -52,8 +54,9 @@ func (s Server) liveGame(w http.ResponseWriter, r *http.Request) {
 	game["platform"] = platform
 	game["puuid"] = account.PUUID
 	s.enrichLiveGameRanks(r.Context(), game, platform)
-	s.enrichLiveGameChampionStats(r.Context(), game, platform)
-	s.queueLiveBackfills(r.Context(), game, platform)
+	if enrichLiveGameChampionStats(r.Context(), game, platform, s.repo.ChampionPerformance) {
+		s.queueLiveBackfills(r.Context(), game, platform)
+	}
 	writeJSON(w, http.StatusOK, game)
 }
 
@@ -193,10 +196,15 @@ func (s Server) enrichLiveGameRanks(ctx context.Context, game map[string]any, pl
 	)
 }
 
-func (s Server) enrichLiveGameChampionStats(ctx context.Context, game map[string]any, platform string) {
+func enrichLiveGameChampionStats(
+	ctx context.Context,
+	game map[string]any,
+	platform string,
+	readStats func(context.Context, string, []clickhouse.ChampionPerformanceKey) (map[string]clickhouse.ChampionPerformance, error),
+) bool {
 	participants := liveParticipantMaps(game["participants"])
 	if len(participants) == 0 {
-		return
+		return false
 	}
 	queueID := uint16(analytics.RankedSoloQueueID)
 	keys := make([]clickhouse.ChampionPerformanceKey, 0, len(participants))
@@ -214,12 +222,16 @@ func (s Server) enrichLiveGameChampionStats(ctx context.Context, game map[string
 	}
 	if len(keys) == 0 {
 		log.Printf("live game champion stats skipped platform=%s reason=no_keys participants=%d", platform, len(participants))
-		return
+		return false
 	}
-	stats, err := s.repo.ChampionPerformance(ctx, platform, keys)
+	started := time.Now()
+	statsCtx, cancel := context.WithTimeout(ctx, liveChampionStatsTimeout)
+	stats, err := readStats(statsCtx, platform, keys)
+	cancel()
+	durationMS := time.Since(started).Milliseconds()
 	if err != nil {
-		log.Printf("live game champion stats failed platform=%s participants=%d err=%v", platform, len(participants), err)
-		return
+		log.Printf("live game champion stats failed platform=%s participants=%d duration_ms=%d err=%v", platform, len(participants), durationMS, err)
+		return false
 	}
 	applied := 0
 	for _, participant := range participants {
@@ -232,14 +244,16 @@ func (s Server) enrichLiveGameChampionStats(ctx context.Context, game map[string
 		}
 	}
 	log.Printf(
-		"live game champion stats complete platform=%s participants=%d keys=%d applied=%d missing=%d queue_id=%d",
+		"live game champion stats complete platform=%s participants=%d keys=%d applied=%d missing=%d queue_id=%d duration_ms=%d",
 		platform,
 		len(participants),
 		len(keys),
 		applied,
 		len(keys)-applied,
 		queueID,
+		durationMS,
 	)
+	return true
 }
 
 func (s Server) queueLiveBackfills(ctx context.Context, game map[string]any, platform string) {

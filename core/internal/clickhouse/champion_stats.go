@@ -43,6 +43,9 @@ type ChampionRoleRate struct {
 func (r *Repository) ChampionPerformance(ctx context.Context, platform string, keys []ChampionPerformanceKey) (map[string]ChampionPerformance, error) {
 	out := map[string]ChampionPerformance{}
 	seen := map[string]bool{}
+	tuples := make([]string, 0, len(keys))
+	args := make([]any, 1, 1+3*len(keys))
+	args[0] = platform
 	for _, key := range keys {
 		key.PUUID = strings.TrimSpace(key.PUUID)
 		if key.PUUID == "" || key.ChampionID == 0 || key.QueueID == 0 {
@@ -53,52 +56,39 @@ func (r *Repository) ChampionPerformance(ctx context.Context, platform string, k
 			continue
 		}
 		seen[mapKey] = true
+		tuples = append(tuples, "(?, ?, ?)")
+		args = append(args, key.QueueID, key.PUUID, key.ChampionID)
+	}
+	if len(tuples) == 0 {
+		return out, nil
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT
+			queue_id, puuid, champion_id, games, wins, kills, deaths, assists
+		FROM summoner_champion_summary FINAL
+		WHERE platform = ? AND (queue_id, puuid, champion_id) IN (`+strings.Join(tuples, ", ")+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		performance := ChampionPerformance{Platform: platform}
 		var games, wins, kills, deaths, assists uint64
-		err := r.db.QueryRowContext(
-			ctx,
-			`SELECT
-				count(),
-				sum(win),
-				sum(kills),
-				sum(deaths),
-				sum(assists)
-			FROM participants FINAL
-			WHERE platform = ? AND puuid = ? AND champion_id = ? AND queue_id = ?`,
-			platform,
-			key.PUUID,
-			key.ChampionID,
-			key.QueueID,
-		).Scan(&games, &wins, &kills, &deaths, &assists)
-		if err != nil {
+		if err := rows.Scan(&performance.QueueID, &performance.PUUID, &performance.ChampionID, &games, &wins, &kills, &deaths, &assists); err != nil {
 			return nil, err
 		}
 		if games == 0 {
 			continue
 		}
-		performance := ChampionPerformance{
-			PUUID:      key.PUUID,
-			Platform:   platform,
-			ChampionID: key.ChampionID,
-			QueueID:    key.QueueID,
-			Games:      int(games),
-			Wins:       int(wins),
-			Losses:     int(games - wins),
-			Kills:      int(kills),
-			Deaths:     int(deaths),
-			Assists:    int(assists),
-			AvgKills:   float64(kills) / float64(games),
-			AvgDeaths:  float64(deaths) / float64(games),
-			AvgAssists: float64(assists) / float64(games),
-			WinRate:    float64(wins) / float64(games),
-		}
-		if deaths > 0 {
-			performance.KDA = float64(kills+assists) / float64(deaths)
-		} else {
-			performance.KDA = float64(kills + assists)
-		}
-		out[mapKey] = performance
+		performance.Games = int(games)
+		performance.Wins = int(wins)
+		performance.Losses = int(games - wins)
+		performance.Kills = int(kills)
+		performance.Deaths = int(deaths)
+		performance.Assists = int(assists)
+		applyChampionPerformanceAverages(&performance)
+		out[championPerformanceMapKey(performance.PUUID, performance.ChampionID, performance.QueueID)] = performance
 	}
-	return out, nil
+	return out, rows.Err()
 }
 
 func (r *Repository) ChampionRoleRates(ctx context.Context, championIDs []uint16, queueID uint16) ([]ChampionRoleRate, error) {
