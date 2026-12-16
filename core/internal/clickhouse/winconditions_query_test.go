@@ -4,8 +4,28 @@ import (
 	"context"
 	"testing"
 
+	"winrift/core/internal/winconditions"
+
 	"github.com/DATA-DOG/go-sqlmock"
 )
+
+func TestScoredTeamsExcludeEntireIncompleteMatch(t *testing.T) {
+	catalog, err := winconditions.LoadCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := []uint16{84, 89, 105, 127, 805}
+	rows := []TeamCompositionRow{
+		{MatchID: "partial", ChampionIDs: known},
+		{MatchID: "full", ChampionIDs: known},
+		{MatchID: "partial", ChampionIDs: []uint16{84, 89, 105, 127, 65535}},
+		{MatchID: "full", ChampionIDs: known},
+	}
+	scored := scoredWinConditionTeams(rows, winconditions.NewAnalyzer(catalog))
+	if len(scored) != 2 || scored[0].row.MatchID != "full" || scored[1].row.MatchID != "full" {
+		t.Fatalf("unexpected scored matches: %+v", scored)
+	}
+}
 
 func TestQueryTeamCompositionsScopesJoinedInputs(t *testing.T) {
 	db, mock, err := sqlmock.New()

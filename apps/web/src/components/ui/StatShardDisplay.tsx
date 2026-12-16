@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { STAT_PERK_ROWS, statPerkImageUrl, statPerkLabel } from '../../lib/staticData';
 
 type Props = {
@@ -12,11 +13,13 @@ export function StatShardGrid({ selectedIds, className = '' }: Props) {
       <span className="stat-shard-grid-title">Stat Shards</span>
       {STAT_PERK_ROWS.map((row, rowIndex) => {
         const selectedId = selectedIds[rowIndex];
+        const options: readonly number[] = row.options;
+        const visible = selectedId && !options.includes(selectedId) ? [selectedId] : options;
         return (
           <div className="stat-shard-row" key={row.key}>
             <em>{row.label}</em>
             <div>
-              {row.options.map((option) => (
+              {visible.map((option) => (
                 <StatShardIcon key={`${row.key}-${option}`} id={option} selected={option === selectedId} />
               ))}
             </div>
@@ -28,11 +31,12 @@ export function StatShardGrid({ selectedIds, className = '' }: Props) {
 }
 
 function StatShardIcon({ id, selected }: { id: number; selected?: boolean }) {
+  const [failed, setFailed] = useState(false);
   const label = statPerkLabel(id);
   const src = statPerkImageUrl(id);
   return (
     <span className={selected ? 'stat-shard-icon selected' : 'stat-shard-icon'} title={selected ? `${label} selected` : label}>
-      {src ? <img src={src} alt={label} /> : <strong>{id}</strong>}
+      {src && !failed ? <img src={src} alt={label} onError={() => setFailed(true)} /> : <strong>{id}</strong>}
     </span>
   );
 }

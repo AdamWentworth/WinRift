@@ -60,9 +60,23 @@ Live lookups can enqueue low-sample participants with `source='live-backfill'`. 
 
 ## Patch Window and Prewarming
 
-`COLLECTOR_CURRENT_PATCH` is the explicit ingestion boundary. With the default retention count of two, a current value of `16.17` accepts `16.17` and `16.16`; older matches stop the frontier walk. Change the current patch only during an intentional rollover.
+`COLLECTOR_CURRENT_PATCH` sets the ingestion boundary. Check the worker setting against `currentPatch` from `GET /api/analytics/patches`. With retention set to two, for example, `16.24` accepts `16.24` and `16.23`. Older matches stop the frontier walk.
+
+The window stops at the start of a season. Moving from `16.24` to `17.1` archives **both** departing patches. The new window initially contains only `17.1`. Check the [last verified backup](storage-policy.md#backup-and-restore) before advancing.
 
 Analytics refreshes do not consume Riot API budget. They read local ClickHouse data and rebuild compact item-slot, guide, win-condition, and profile summaries.
+
+### Catalog checks
+
+When advancing the patch window, `patchctl` compares the collector patch and target patch in Data Dragon. Look for `catalog review` in the update log. The check flags champions without strategy profiles, changes to eligible non-boot build items, and conflicts between selected build labels and Riot tags. A warning or failed catalog check leaves rollover running. The archive step still requires the archived patch's item data.
+
+For an independent check, run `go run ./cmd/patchctl -action check-catalog` from `core`. This command reads public Data Dragon files and exits nonzero on findings or a failed lookup. It needs neither ClickHouse nor a Riot key. Set `COLLECTOR_CURRENT_PATCH` to the comparison patch, otherwise the embedded profile catalog version is used. The target defaults to the latest available version and can be set with `-patch`.
+
+For a missing champion, review the kit and add a ten-point profile in `core/internal/winconditions/champion_profiles.json`. Update the catalog version, tests and relevant guide examples. Until then, WinRift keeps collecting games and identifies the missing champion in the live comparison. New win-condition summaries omit both teams from affected games. Recompile retained matches after adding a profile to include them. Archived summaries do not change automatically.
+
+For an item change, review `BuildVariantItemTags` against the patch's item data. Keep older IDs when they still refer to the same item in archived games. The checks compare names and tag sets and test selected AP, armor penetration, critical strike and defensive signals. Changes confined to an item's passive may still need manual review.
+
+### Prewarming
 
 Champion-page readiness has priority at worker startup:
 
@@ -86,6 +100,8 @@ riotkey
 
 The helper hides the entered key, displays only a masked preview, and requires explicit confirmation. It preserves the running immutable image, pauses worker/monitor activity, updates the server-local env file, checks Data Dragon for a newer patch, archives data outside the new retention window in bounded batches, recreates the API, and restarts monitoring and collection.
 
+After a patch change, the helper takes one native snapshot before restarting collection. Transfer and verification continue on the server. A backup warning leaves the collector restart sequence in place. Check the backup status separately from Riot key success.
+
 From another machine with a WinRift clone and SSH access, use the [Riot key updater app](../ops/prod/README.md#riot-key-updater-app). Enable the latest-patch option to match the server command's patch behavior. The [terminal launcher](../ops/prod/README.md#terminal-launcher) offers the same option as `--rollover`.
 
 Useful exceptions:
@@ -94,7 +110,7 @@ Useful exceptions:
 - `refresh-riot-key --show-key` reveals the full key only when explicitly requested.
 - `refresh-riot-key --no-restart` is intended for isolated env-file tests.
 
-Patch maintenance is resumable. Completed batches are detected and skipped on retry. If interrupted, the helper restores monitoring and leaves the worker stopped rather than collecting under an uncertain patch marker.
+On retry, a patch with closed snapshots and no raw matches keeps its existing summaries. The helper can finish interrupted pruning. Missing or incomplete snapshots without raw matches and a mix of retained and pruned platforms require inspection. Stop the retry loop and check each platform before continuing. If interrupted, the helper restores monitoring and leaves the worker stopped.
 
 ## Failure Behavior
 

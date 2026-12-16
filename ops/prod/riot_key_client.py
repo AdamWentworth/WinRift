@@ -116,6 +116,20 @@ def verify_target(target):
         raise UpdaterError("The server could not verify the WinRift key updater.")
 
 
+def backup_status(target, patch):
+    if not re.fullmatch(r"[1-9]\d*\.[1-9]\d*", patch):
+        raise UpdaterError("Unexpected backup patch.")
+    command = f'[ "$(hostname -s)" = {shlex.quote(target.hostname)} ] || exit 73; exec /srv/winrift/backup-rollover.py status {patch}'
+    result = run_ssh(target, command)
+    if not result.returncode:
+        for state in ("verified", "pending"):
+            if result.stdout.strip() == f"WinRift backup {state}: {patch}":
+                return state
+        if result.stdout.startswith("WinRift backup warning: "):
+            return "failed"
+    raise UpdaterError(f"Could not verify the NAS backup for patch {patch}. Check the server.")
+
+
 def update_key(target, key, *, rollover=False, on_output=None):
     key = validate_key(key)
     verify_target(target)

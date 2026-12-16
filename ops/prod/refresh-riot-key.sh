@@ -558,6 +558,11 @@ rollover_patch_window_if_needed() {
     run_patch_rollover_until_complete "${latest_patch}"
     write_env_key "COLLECTOR_CURRENT_PATCH" "${latest_patch}"
     echo "Updated COLLECTOR_CURRENT_PATCH=${latest_patch} in ${ENV_FILE}."
+    echo "Capturing the new patch window before collection resumes."
+    if [[ ! -x "${DEPLOY_ROOT}/backup-rollover.py" ]] ||
+       ! "${DEPLOY_ROOT}/backup-rollover.py" capture "${latest_patch}"; then
+      echo "WinRift backup warning: Could not capture or queue the backup for patch ${latest_patch}. Check the server." >&2
+    fi
   else
     echo "Collector patch ${current_patch} is already current for latest Riot patch ${latest_patch}."
   fi
@@ -669,6 +674,11 @@ fi
 
 confirm_new_key "${NEW_KEY}"
 
+if [[ -x "${DEPLOY_ROOT}/backup-rollover.py" && -d "${DEPLOY_ROOT}/deployments" ]]; then
+  exec 9>"${DEPLOY_ROOT}/deployments/deploy.lock"
+  flock -n 9 || { echo "WinRift maintenance is already running." >&2; exit 1; }
+fi
+
 echo "Updating ${ENV_FILE}."
 write_env_key "RIOT_API_KEY" "${NEW_KEY}"
 unset NEW_KEY
@@ -716,4 +726,8 @@ else
   echo "Worker start skipped by --no-worker."
 fi
 
+if [[ -x "${DEPLOY_ROOT}/backup-rollover.py" ]]; then
+  "${DEPLOY_ROOT}/backup-rollover.py" status "$(env_value COLLECTOR_CURRENT_PATCH)" ||
+    echo "WinRift backup warning: Could not check the last rollover backup." >&2
+fi
 echo "Riot key refresh complete."

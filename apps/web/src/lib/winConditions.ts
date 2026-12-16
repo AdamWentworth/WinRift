@@ -60,7 +60,7 @@ export type FlexArchetypeDetail = {
 
 export const WIN_CONDITION_CHAMPION_POOLS: Record<WinConditionKey, string[]> = {
   SplitPush: ['Ambessa', 'Camille', 'Dr. Mundo', 'Fiora', 'Garen', 'Gwen', 'Illaoi', 'Irelia', 'Jax', 'Jayce', 'Kassadin', 'Kled', 'Master Yi', 'Mordekaiser', 'Nasus', 'Olaf', 'Quinn', 'Renekton', 'Riven', 'Sett', 'Shen', 'Shyvana', 'Singed', 'Teemo', 'Trundle', 'Tryndamere', 'Udyr', 'Urgot', 'Yorick'],
-  Pick: ['Ahri', 'Akali', 'Bard', "Bel'Veth", 'Blitzcrank', 'Diana', 'Elise', 'Evelynn', 'Fizz', "Kha'Zix", 'LeBlanc', 'Morgana', 'Naafiri', 'Nautilus', 'Nidalee', 'Nocturne', 'Pantheon', 'Pyke', 'Qiyana', 'Rammus', "Rek'Sai", 'Rengar', 'Sett', 'Shaco', 'Skarner', 'Sylas', 'Talon', 'Thresh', 'Twisted Fate', 'Vex', 'Vi', 'Viego', 'Warwick', 'Xin Zhao', 'Zed', 'Zoe'],
+  Pick: ['Ahri', 'Akali', 'Bard', "Bel'Veth", 'Blitzcrank', 'Diana', 'Elise', 'Evelynn', 'Fizz', "Kha'Zix", 'LeBlanc', 'Locke', 'Morgana', 'Naafiri', 'Nautilus', 'Nidalee', 'Nocturne', 'Pantheon', 'Pyke', 'Qiyana', 'Rammus', "Rek'Sai", 'Rengar', 'Sett', 'Shaco', 'Skarner', 'Sylas', 'Talon', 'Thresh', 'Twisted Fate', 'Vex', 'Vi', 'Viego', 'Warwick', 'Xin Zhao', 'Zed', 'Zoe'],
   Siege: ['Anivia', 'Ashe', 'Azir', 'Bard', 'Caitlyn', 'Corki', 'Heimerdinger', 'Jayce', 'Jhin', 'Lux', 'Malzahar', 'Mel', 'Milio', 'Seraphine', 'Sivir', 'Sona', 'Soraka', 'Syndra', 'Varus', 'Veigar', "Vel'Koz", 'Xerath', 'Ziggs', 'Zilean'],
   Control: ['Aurelion Sol', 'Braum', "Cho'Gath", 'Fiddlesticks', 'Ivern', 'Janna', 'Jinx', "Kai'Sa", 'Kalista', 'Karma', 'Karthus', 'Kayle', 'Kindred', "Kog'Maw", 'Lissandra', 'Lulu', 'Nami', 'Nilah', 'Nunu & Willump', 'Poppy', 'Renata Glasc', 'Soraka', 'Swain', 'Tahm Kench', 'Taric', 'Tristana', 'Twitch', 'Vayne', 'Yuumi', 'Zeri'],
   TeamFight: ['Aatrox', 'Alistar', 'Amumu', 'Annie', 'Brand', 'Cassiopeia', 'Darius', 'Galio', 'Gnar', 'Gragas', 'Hecarim', 'Karthus', 'Katarina', 'Kennen', 'Leona', 'Lillia', 'Malphite', 'Maokai', 'Miss Fortune', 'Nunu & Willump', 'Orianna', 'Ornn', 'Rakan', 'Rell', 'Rumble', 'Samira', 'Sejuani', 'Sion', 'Smolder', 'Vladimir', 'Wukong', 'Xayah', 'Zac'],
@@ -131,9 +131,9 @@ export const WIN_CONDITION_DEFINITIONS: WinConditionDefinition[] = [
 export const FLEX_ARCHETYPE_DEFINITION: FlexArchetypeDefinition = {
   key: 'Flex',
   label: 'Flex',
-  shortLabel: 'Adaptive glue',
-  accent: '#d4e3ec',
-  plainEnglish: 'Flex is an individual champion identity, not a sixth team win condition. Flex champions are jack-of-all-trades pieces that can help a draft pivot between plans when the map state changes.',
+  shortLabel: 'Jack of all trades',
+  accent: '#ff8838',
+  plainEnglish: 'Flex champions can support several of the five win conditions. Their strength is adapting to what the team needs as the game changes.',
   mapPattern: 'The map pattern is chosen by the game state: early tempo, which lane is ahead, objective timing, and which enemy weakness is easiest to attack.',
   teamNeeds: 'A Flex champion needs teammates who still create a real pressure point. Flex adds options; it does not replace the need for damage, engage, wave control, or objective setup.',
   commonFailure: 'A team full of adaptable pieces can become vague if nobody commits to the moment. Flex turns bad when every player can do a little, but nobody creates a clear way to win.',
@@ -251,7 +251,7 @@ export const WIN_CONDITION_ROUTE_SLUGS: Record<WinConditionKey, string> = {
 };
 
 export function conditionIconUrl(condition: string) {
-  return `/images/win_condition_icons/${condition}.webp`;
+  return `/images/win_condition_icons/${condition === 'Flex' ? 'Flex-v2' : condition}.webp`;
 }
 
 export function winConditionDefinition(condition: string) {

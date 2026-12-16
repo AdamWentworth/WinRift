@@ -1,11 +1,33 @@
 package api
 
 import (
+	"encoding/json"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"winrift/core/internal/clickhouse"
 	"winrift/core/internal/winconditions"
 )
+
+func TestIncompleteCompositionDoesNotQueryMatchups(t *testing.T) {
+	catalog, err := winconditions.LoadCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := Server{winConds: winconditions.NewAnalyzer(catalog)}
+	req := httptest.NewRequest("POST", "/", strings.NewReader(`{"blueChampionIds":[84,89,105,127,805],"redChampionIds":[1,2,3,4,65535]}`))
+	rec := httptest.NewRecorder()
+	server.analyticsWinConditions(rec, req)
+	var response winConditionResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != 200 || response.Filters.MetricSource != "incomplete" || len(response.Red.MissingChampionIDs) != 1 ||
+		response.Red.MissingChampionIDs[0] != 65535 || response.BlueMatchups == nil || len(response.BlueMatchups)+len(response.RedMatchups) != 0 {
+		t.Fatalf("unexpected response: %s", rec.Body.String())
+	}
+}
 
 func TestCompiledWinConditionMatchupsRespectPrimaryFlag(t *testing.T) {
 	team := winconditions.TeamProfile{

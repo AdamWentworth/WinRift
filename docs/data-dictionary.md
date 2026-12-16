@@ -1,5 +1,7 @@
 # Data Dictionary
 
+Patch numbers in the CLI examples are illustrative. Check the active window and the availability of raw data before running a refresh.
+
 ## `raw_matches`
 
 One row per Riot match payload. Deduped by `match_id` with `ReplacingMergeTree`.

@@ -1,5 +1,7 @@
 # ClickHouse Queries
 
+Queries with a literal patch use a historical example. Choose a patch from `GET /api/analytics/patches` and use a retained patch for raw data.
+
 ## Recent Raw Matches
 
 ```sql

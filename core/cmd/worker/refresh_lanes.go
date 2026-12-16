@@ -395,7 +395,7 @@ func maybeRefreshItemSlotAnalytics(ctx context.Context, cfg config.Config, stati
 	defer func() {
 		*lastRefresh = time.Now()
 	}()
-	contexts, err := itemSlotRefreshContexts(ctx, staticService)
+	contexts, err := itemSlotRefreshContexts(ctx, staticService, patch)
 	if err != nil {
 		log.Printf("item slot analytics scheduled refresh skipped patch=%s err=%v", patch, err)
 		refreshStatus.fail("item-slot-analytics", startedAt, err)
@@ -406,7 +406,7 @@ func maybeRefreshItemSlotAnalytics(ctx context.Context, cfg config.Config, stati
 		refreshStatus.fail("item-slot-analytics", startedAt, err)
 		return true
 	}
-	loadoutContexts, err := startingLoadoutRefreshContexts(ctx, staticService)
+	loadoutContexts, err := startingLoadoutRefreshContexts(ctx, staticService, patch)
 	if err != nil {
 		log.Printf("starting loadout analytics scheduled refresh skipped patch=%s err=%v", patch, err)
 		refreshStatus.fail("item-slot-analytics", startedAt, err)
@@ -422,28 +422,28 @@ func maybeRefreshItemSlotAnalytics(ctx context.Context, cfg config.Config, stati
 	return true
 }
 
-func itemSlotRefreshContexts(ctx context.Context, staticService *staticdata.Service) ([]clickhouse.ItemSlotAnalyticsContext, error) {
-	defaultItems, err := staticService.BuildItemIDs(ctx, "", false, false)
+func itemSlotRefreshContexts(ctx context.Context, staticService *staticdata.Service, patch string) ([]clickhouse.ItemSlotAnalyticsContext, error) {
+	defaultItems, err := staticService.BuildItemIDs(ctx, patch, false, false)
 	if err != nil {
 		return nil, err
 	}
-	defaultStartingItems, err := staticService.StartingItemIDs(ctx, "", false, false)
+	defaultStartingItems, err := staticService.StartingItemIDs(ctx, patch, false, false)
 	if err != nil {
 		return nil, err
 	}
-	jungleItems, err := staticService.BuildItemIDs(ctx, "", true, false)
+	jungleItems, err := staticService.BuildItemIDs(ctx, patch, true, false)
 	if err != nil {
 		return nil, err
 	}
-	jungleStartingItems, err := staticService.StartingItemIDs(ctx, "", true, false)
+	jungleStartingItems, err := staticService.StartingItemIDs(ctx, patch, true, false)
 	if err != nil {
 		return nil, err
 	}
-	supportItems, err := staticService.BuildItemIDs(ctx, "", false, true)
+	supportItems, err := staticService.BuildItemIDs(ctx, patch, false, true)
 	if err != nil {
 		return nil, err
 	}
-	supportStartingItems, err := staticService.StartingItemIDs(ctx, "", false, true)
+	supportStartingItems, err := staticService.StartingItemIDs(ctx, patch, false, true)
 	if err != nil {
 		return nil, err
 	}
@@ -454,16 +454,16 @@ func itemSlotRefreshContexts(ctx context.Context, staticService *staticdata.Serv
 	}, nil
 }
 
-func startingLoadoutRefreshContexts(ctx context.Context, staticService *staticdata.Service) ([]clickhouse.StartingLoadoutAnalyticsContext, error) {
-	defaultCosts, err := staticService.OpeningItemCosts(ctx, "", false, false)
+func startingLoadoutRefreshContexts(ctx context.Context, staticService *staticdata.Service, patch string) ([]clickhouse.StartingLoadoutAnalyticsContext, error) {
+	defaultCosts, err := staticService.OpeningItemCosts(ctx, patch, false, false)
 	if err != nil {
 		return nil, err
 	}
-	jungleCosts, err := staticService.OpeningItemCosts(ctx, "", true, false)
+	jungleCosts, err := staticService.OpeningItemCosts(ctx, patch, true, false)
 	if err != nil {
 		return nil, err
 	}
-	supportCosts, err := staticService.OpeningItemCosts(ctx, "", false, true)
+	supportCosts, err := staticService.OpeningItemCosts(ctx, patch, false, true)
 	if err != nil {
 		return nil, err
 	}

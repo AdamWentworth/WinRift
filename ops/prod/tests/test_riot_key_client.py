@@ -15,6 +15,18 @@ TEST_KEY = "RGAPI-fake-key-for-transport-tests"
 
 
 class RiotKeyClientTests(unittest.TestCase):
+    def test_backup_check_accepts_only_expected_patch_and_status(self):
+        with patch("subprocess.run") as ssh:
+            with self.assertRaises(UpdaterError):
+                client["backup_status"](TARGET, "16.24; unexpected")
+            ssh.assert_not_called()
+            for state in ("verified", "pending"):
+                ssh.return_value = subprocess.CompletedProcess([], 0, f"WinRift backup {state}: 17.1\n", "")
+                self.assertEqual(client["backup_status"](TARGET, "17.1"), state)
+                self.assertIn('hostname -s', ssh.call_args.args[0][-1])
+                with self.assertRaises(UpdaterError):
+                    client["backup_status"](TARGET, "17.2")
+
     def test_rejects_incomplete_addresses_and_shell_syntax(self):
         for fields in ((".77", "operator", "host"), ("fe80::1%bad", "operator", "host"),
                        ("192.0.2.77", "-a", "host"), ("192.0.2.77", "operator", "host; no")):

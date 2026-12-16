@@ -6,7 +6,7 @@
 
 | Service | Purpose | Notes |
 |---------|---------|-------|
-| `winrift_clickhouse` | Persistent analytics database | Data, hot data, logs, and backups should live on the storage SSD. |
+| `winrift_clickhouse` | Persistent analytics database | Keep data, hot data, logs, and temporary staging on the storage SSD. Keep verified backups on separate storage. |
 | `winrift_web` | Production React application | Caddy serves static assets and proxies same-origin `/api` requests. |
 | `winrift_api` | Private-LAN API | Bound to `0.0.0.0:8000` by default. |
 | `winrift_worker` | Riot collector worker | Auth failures remain stopped; unexpected failures receive three bounded restart attempts. |
@@ -27,10 +27,10 @@ The server-hosted frontend listens on private-LAN port `8082` by default and pro
 ├── data/             # ClickHouse data files
 ├── hot/              # Large raw-timeline parts
 ├── logs/             # ClickHouse logs
-└── backups/          # Manual or scheduled backups
+└── backups/          # Local staging and isolated restore space
 ```
 
-Leave ClickHouse paths pointed at `/mnt/storage/clickhouse/...` so database files land on the second SSD, not the OS disk.
+Keep ClickHouse paths under `/mnt/storage/clickhouse/...` on the storage SSD. Check the [last verified backup](../../docs/storage-policy.md#backup-and-restore) before upgrades and season rollovers. HomeOps installs the server-side backup helper and documents recovery in `apps/winrift/RECOVERY.md`. The runtime `WINRIFT_CLICKHOUSE_IMAGE` override must agree with the tested database version. Recheck CPU compatibility before advancing the image.
 
 ClickHouse system diagnostics are intentionally bounded by `ops/clickhouse` config mounted into the server:
 
@@ -152,6 +152,8 @@ The helper hides the key, requires confirmation, preserves the deployed immutabl
 
 ### Riot Key Updater App
 
+Only a successful patch change triggers a database snapshot. Once collection resumes, the NAS transfer can finish with the updater closed. While the window stays open it checks the pending transfer every 90 seconds and warns if it fails. A later key update also checks the current patch's status. If a transfer is interrupted, inspect the user service log and the local staging files before retrying.
+
 The updater needs Python 3.8 or later with Tkinter, an OpenSSH client, and SSH key or agent access to the account that runs the server helper. Use a currently supported Python release on a new machine. The updater runs independently of the WinRift web app and server stack.
 
 **Windows 10/11.** From a WinRift clone, run `./ops/prod/install-riot-key-app.ps1` in PowerShell. The installer creates **WinRift Key Updater** shortcuts on the Desktop and in the Start menu for your Windows user. You can pin the Start menu shortcut to the taskbar. To update, pull the latest revision and rerun the installer. Pass `-Python` with the full path to `python.exe` to select a specific installation. If `ssh -V` fails, install the [OpenSSH Client optional feature](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse).
@@ -163,6 +165,8 @@ The updater needs Python 3.8 or later with Tkinter, an OpenSSH client, and SSH k
 1. Enter the server’s full IP address, its short machine name, and your SSH username. Use **Verify and save server** whenever you want to save a target on this computer. If SSH has never trusted that address, verify the server’s host key through your usual SSH setup first.
 2. Paste a fresh key into the hidden field. For a collector that needs to move to the latest game patch, select **Advance to the latest patch and archive older data**.
 3. Select **Update Riot key** and confirm the displayed machine name and IP address. The app verifies the server’s identity before sending the key. Watch the **Update log** for server restarts, patch progress, and errors. The log hides Riot keys and keeps the latest output visible until you start another update or close the app.
+
+If the server reports missing champion profiles, item changes or a failed catalog check, the updater shows one warning dialog when the update finishes. It groups repeated findings from retries and repeats the full list at the end of the **Update log**. Amber means the key update succeeded and the patch needs review. A failed update keeps its red status. Key-only updates and clean rollovers do not show this dialog.
 
 The app saves only the server details in `.winrift/riot-key-target.json` in your home directory. The key travels over SSH and the server stores it in its existing WinRift environment file.
 

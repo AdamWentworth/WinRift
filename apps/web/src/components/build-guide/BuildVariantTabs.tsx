@@ -135,6 +135,14 @@ function stableExactItemPaths(rows: { core3Signature: string; finalItemsSignatur
 
 function buildVariantFamilyLabel(variant: ChampionGuideBuildVariant, items?: ItemData) {
   if (variant.variantLabel) return variant.variantLabel;
+  // Require two distinct core items to agree before inferring a family from Riot tags.
+  const core = [...new Set(signatureItems(variant.core2Signature))].map((id) => items?.data.data[id]?.tags ?? []);
+  const both = (tag: string) => core.length === 2 && core.every((tags) => tags.includes(tag));
+  if (both('CriticalStrike')) return 'Crit';
+  if (both('AttackSpeed') && both('OnHit')) return 'On Hit';
+  if (both('SpellDamage')) return 'AP';
+  if (both('Damage')) return 'AD';
+  if (both('Health') && core.every((tags) => tags.includes('Armor') || tags.includes('SpellBlock'))) return 'Tank';
   const names = signatureItems(`${variant.core2Signature}-${variant.core3Signature}-${variant.finalItemsSignature}`)
     .map((itemId) => itemName(items, String(itemId)).toLowerCase());
   const has = (...needles: string[]) => names.some((name) => needles.some((needle) => name.includes(needle)));

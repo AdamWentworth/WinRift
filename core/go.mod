@@ -1,6 +1,6 @@
 module winrift/core
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/ClickHouse/clickhouse-go/v2 v2.48.0

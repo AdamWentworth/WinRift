@@ -269,14 +269,7 @@ func (r *Repository) refreshWinConditionMetricsForPlatforms(ctx context.Context,
 		if err != nil {
 			return err
 		}
-		records := make([]winConditionTeamRecord, 0, len(rows))
-		for _, row := range rows {
-			record := winConditionTeamRecord{
-				row:     row,
-				profile: analyzer.TeamProfile(row.ChampionIDs),
-			}
-			records = append(records, record)
-		}
+		records := scoredWinConditionTeams(rows, analyzer)
 		if err := r.insertWinConditionTeamRecords(ctx, records, analyzer.CatalogPatch(), compiledAt); err != nil {
 			return err
 		}
@@ -292,6 +285,30 @@ func (r *Repository) refreshWinConditionMetricsForPlatforms(ctx context.Context,
 		return r.refreshAllPlatformWinConditionMetrics(ctx, patch, queueID, compiledAt)
 	}
 	return nil
+}
+
+// Keep both sides of a match out of the validation corpus when either side lacks a profile.
+func scoredWinConditionTeams(rows []TeamCompositionRow, analyzer winconditions.Analyzer) []winConditionTeamRecord {
+	records := make([]winConditionTeamRecord, 0, len(rows))
+	incomplete := map[string]bool{}
+	for _, row := range rows {
+		profile := analyzer.TeamProfile(row.ChampionIDs)
+		if len(profile.MissingChampionIDs) > 0 {
+			incomplete[row.MatchID] = true
+			continue
+		}
+		records = append(records, winConditionTeamRecord{row: row, profile: profile})
+	}
+	if len(incomplete) == 0 {
+		return records
+	}
+	complete := records[:0]
+	for _, record := range records {
+		if !incomplete[record.row.MatchID] {
+			complete = append(complete, record)
+		}
+	}
+	return complete
 }
 
 func normalizeWinConditionPlatforms(platforms []string) []string {

@@ -9,6 +9,7 @@ This directory contains current technical references for the running WinRift sys
 | [Data Dictionary](data-dictionary.md) | ClickHouse tables and compiled read models |
 | [Collector Runbook](collector-runbook.md) | Collection, Riot-key rotation, patch rollover, and worker health |
 | [Storage Policy](storage-policy.md) | Raw retention and archived summary behavior |
+| [Maintenance Checklist](maintenance.md) | Release checks, database recovery, and season rollover |
 | [ClickHouse Queries](clickhouse-queries.md) | Owner diagnostics and operational queries |
 | [Production Operations](../ops/prod/README.md) | Deployment, rollback, health checks, and server commands |
 

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
+import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from queue import Empty, SimpleQueue
 import tkinter as tk
 from tkinter import font, messagebox, ttk
 
-from riot_key_client import Target, UpdaterError, load_target, save_target, update_key, validate_key, verify_target
+from riot_key_client import Target, UpdaterError, backup_status, load_target, save_target, update_key, validate_key, verify_target
 
 
 BACKGROUND = "#111416"
@@ -15,12 +16,49 @@ TEXT = "#f4f6f8"
 MUTED = "#a9c5ce"
 ACCENT = "#5385ff"
 ERROR = "#ffa6a6"
+WARNING = "#ffbf69"
 SUCCESS = "#9ddcb9"
 LOG_LINES = 2000
 APP_DIR = Path(__file__).resolve().parent
 ICON = APP_DIR / "winrift-icon.png"
 if not ICON.is_file():
     ICON = APP_DIR.parents[1] / "apps/web/public/images/brand/winrift-icon.png"
+
+
+class CatalogReview:
+    """Keep findings from the redacted stream even after they scroll out of the log."""
+
+    def __init__(self):
+        self.version = ""
+        self.profiles = set()
+        self.items = set()
+        self.warning = ""
+
+    def record(self, line):
+        version = re.search(r"\bcatalog version=([\d.]+)\b", line)
+        if version:
+            self.version = version.group(1)
+        elif "catalog review: " in line:
+            detail = line.partition("catalog review: ")[2].strip()
+            prefix = "missing strategy profile for "
+            if detail.startswith(prefix):
+                self.profiles.add(detail[len(prefix):])
+            elif detail:
+                self.items.add(detail.partition(", build tags ")[0])
+        elif "patch rollover catalog warning: " in line:
+            self.warning = line.partition("patch rollover catalog warning: ")[2].strip()
+
+    def summary(self, limit=None):
+        sections = []
+        for label, findings in (("Missing champion profiles", self.profiles), ("Items to review", self.items)):
+            if findings:
+                entries = [f"• {entry}" for entry in sorted(findings)[:limit]]
+                if len(entries) < len(findings):
+                    entries.append(f"… and {len(findings) - len(entries)} more in the Update log.")
+                sections.append(f"{label} ({len(findings)})\n" + "\n".join(entries))
+        if self.warning and (" needs review (" not in self.warning or not sections):
+            sections.append("Catalog warning\n" + self.warning)
+        return "\n\n".join(sections)
 
 
 class KeyUpdater:
@@ -214,14 +252,19 @@ class KeyUpdater:
         if not messagebox.askyesno("Confirm key update", details, default=messagebox.NO, parent=self.root):
             return
         self.key.set("")
+        self.update_target = target
         self.write_log(f"Checking SSH identity of {target.hostname} before sending the key.\n", clear=True)
         self.start_task(
             f"Updating WinRift on {target.hostname}. Leave this window open until it finishes.",
             lambda: update_key(target, key, rollover=rollover, on_output=self.output.put),
             lambda: self.set_status(f"Riot key updated on {target.hostname}. WinRift’s collector restarted.", SUCCESS),
+            review_rollover=rollover,
         )
 
-    def start_task(self, status, task, on_success):
+    def start_task(self, status, task, on_success, *, review_rollover=False):
+        self.review = CatalogReview() if review_rollover else None
+        self.backup_warning = ""
+        self.backup_patch = ""
         self.set_status(status)
         self.pending = self.executor.submit(task)
         self.sync_controls()
@@ -235,10 +278,18 @@ class KeyUpdater:
             except Empty:
                 break
         if lines:
+            for line in lines:
+                if line.startswith("WinRift backup warning: "):
+                    self.backup_warning = line.partition(": ")[2].strip()
+                elif match := re.fullmatch(r"WinRift backup pending: (\d+\.\d+)", line.strip()):
+                    self.backup_patch = match[1]
+                if self.review is not None:
+                    self.review.record(line)
             self.write_log("".join(lines))
         if not self.pending.done() or not self.output.empty():
             self.root.after(80, self.finish_task, on_success)
             return
+        succeeded = False
         try:
             self.pending.result()
         except UpdaterError as error:
@@ -246,10 +297,58 @@ class KeyUpdater:
         except Exception:
             self.set_status("The operation ended unexpectedly. Check WinRift before trying again.", ERROR)
         else:
+            succeeded = True
             on_success()
         finally:
             self.pending = None
             self.sync_controls()
+        if self.review is not None:
+            self.show_catalog_review(succeeded)
+        if self.backup_warning:
+            self.show_backup_warning(self.backup_warning, succeeded)
+        elif self.backup_patch:
+            self.write_log("NAS copy running on the server. You can close this window.\n")
+            self.root.after(90000, self.poll_backup, self.update_target, self.backup_patch)
+
+    def show_backup_warning(self, detail, succeeded=True):
+        if succeeded:
+            self.set_status(detail, WARNING)
+        messagebox.showwarning("WinRift · Backup needs attention", detail, parent=self.root)
+
+    def poll_backup(self, target, patch, future=None):
+        if target != self.update_target or patch != self.backup_patch:
+            return
+        if future is None:
+            future = self.executor.submit(backup_status, target, patch)
+        if not future.done():
+            self.root.after(250, self.poll_backup, target, patch, future)
+            return
+        try:
+            result = future.result()
+        except UpdaterError as error:
+            self.show_backup_warning(str(error))
+            return
+        if result == "pending":
+            self.root.after(90000, self.poll_backup, target, patch)
+        elif result == "verified":
+            self.write_log(f"NAS backup verified for patch {patch}.\n")
+        else:
+            self.show_backup_warning(f"Patch {patch} has no verified NAS backup. Check the server before the next rollover.")
+
+    def show_catalog_review(self, succeeded):
+        summary = self.review.summary()
+        if not summary:
+            return
+        title = f"Patch {self.review.version} needs review" if self.review.version else "Patch review needed"
+        outcome = self.status.get()
+        if succeeded:
+            self.set_status(f"{outcome} {title}.", WARNING)
+        self.write_log(f"\n{title}\n{summary}\n")
+        messagebox.showwarning(
+            f"WinRift · {title}",
+            f"{outcome}\n\n{self.review.summary(limit=5)}",
+            parent=self.root,
+        )
 
     def close(self):
         if self.pending is not None:

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { WinConditionAnalysisResponse, WinConditionMetric, WinConditionTeamProfile } from '../../api/types';
+import type { ChampionData, WinConditionAnalysisResponse, WinConditionMetric, WinConditionTeamProfile } from '../../api/types';
+import { championByKey } from '../../lib/staticData';
 import { conditionIconUrl } from '../../lib/winConditions';
 import { MetricTile } from '../ui/MetricTile';
 import { StatusChip } from '../ui/StatusChip';
@@ -8,11 +9,13 @@ import { WinConditionLengthChart } from './WinConditionLengthChart';
 
 export function WinConditionPanel({
   analysis,
+  champions,
   yourSide,
   loading,
   error,
 }: {
   analysis?: WinConditionAnalysisResponse;
+  champions?: ChampionData;
   yourSide: TeamSide;
   loading: boolean;
   error?: string;
@@ -24,6 +27,15 @@ export function WinConditionPanel({
     return <section className="win-condition-panel win-condition-state">Win condition metrics unavailable</section>;
   }
   if (!analysis) return null;
+  const missing = [...analysis.blue.missingChampionIds, ...analysis.red.missingChampionIds];
+  if (missing.length) {
+    const names = missing.map((id) => championByKey(champions, id)?.name ?? `champion #${id}`);
+    return (
+      <section className="win-condition-panel win-condition-state" role="status">
+        Win condition comparison is unavailable until we have strategy profiles for {names.join(', ')}.
+      </section>
+    );
+  }
 
   return <WinConditionContent analysis={analysis} yourSide={yourSide} />;
 }

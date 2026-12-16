@@ -783,7 +783,7 @@ func buildVariantLabelAndTags(signature string) (string, []string) {
 		if buildVariantIgnoredItemID(itemID) {
 			continue
 		}
-		for _, tag := range buildVariantItemTags(itemID) {
+		for _, tag := range BuildVariantItemTags(itemID) {
 			scores[tag]++
 		}
 	}
@@ -824,23 +824,26 @@ func buildVariantLabelAndTags(signature string) (string, []string) {
 	return "", tags
 }
 
-func buildVariantItemTags(itemID int) []string {
+// BuildVariantItemTags supplies the same curated signals to analytics and patch checks.
+func BuildVariantItemTags(itemID int) []string {
 	switch itemID {
 	case 3100, 3115, 3146, 4645, 3089, 3157, 3135, 6655, 6653, 2503, 4628:
 		return []string{"ap", "burst-ap", "damage"}
-	case 4633, 6665, 6657, 3152:
+	case 4633, 6657, 3152:
 		return []string{"ap", "ap-bruiser", "health", "damage"}
 	case 3124, 3153, 3091, 3302, 6672:
 		return []string{"ad", "on-hit", "attack-speed", "damage"}
 	case 6675, 3085:
 		return []string{"crit", "on-hit", "attack-speed", "damage"}
-	case 3031, 3033, 3036, 3094, 3508, 6676, 3032:
+	case 3031, 3033, 3036, 3094, 3095, 3097, 3508, 6676, 3032:
 		return []string{"ad", "crit", "damage"}
-	case 3142, 3814, 6694, 6696, 6701, 6692:
+	case 3142, 3814, 6694, 6696, 6701:
 		return []string{"ad", "lethality", "damage"}
+	case 6692:
+		return []string{"ad", "ad-bruiser", "damage"}
 	case 3078, 3071, 3074, 3748, 3053, 3161, 6631, 6610, 3181, 6333:
 		return []string{"ad", "ad-bruiser", "health", "damage"}
-	case 3084, 3068, 6662, 3143, 3065, 3075, 4401, 8020, 2502, 2504, 6664, 3001, 2501:
+	case 3084, 3068, 6662, 3143, 3065, 3075, 4401, 8020, 2502, 2504, 6664, 3001, 2501, 6665:
 		return []string{"tank", "health"}
 	case 3190, 3002:
 		return []string{"support-tank", "tank", "health"}

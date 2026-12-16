@@ -175,7 +175,7 @@ It does help decide where the model deserves trust, where the thresholds may be 
 
 ## Validation Backlog
 
-- Add role-specific validation to test whether one champion profile behaves differently by role.
-- Compare static letter ratings with patch-relative score percentiles.
-- Add timeline evidence for strategy execution, especially split push and siege.
-- Persist validation snapshots so model revisions can be compared across patches.
+1. Save a baseline before changing the model. Record the patch, profile revision, filters, sample sizes, matchup results and uncertainty. Compare revisions on the same matches so a changing player pool cannot masquerade as a better model.
+2. Test by role. For champions played in several roles, compare prediction errors by role and check whether the difference persists on a later patch. Split a profile only if that improves results on unseen matches.
+3. Test the letter grades. Compare the existing cutoffs with patch-relative percentiles. Check whether higher grades consistently separate stronger outcomes without making the same composition jump grades unnecessarily.
+4. Check what teams actually do. For Split Push, look for side-lane tower pressure while teammates play elsewhere. For Siege, look for repeated grouped pressure on structures before a fight. Validate these signals against timeline coverage before using them in player-facing explanations.

@@ -370,7 +370,7 @@ func (s Server) buildAdviceResponseWithGuide(ctx context.Context, request buildA
 	championRequest.OpponentChampionID = 0
 	championRequest.MinGames = request.ChampionMinGames
 
-	openingItemCosts, err := s.openingItemCosts(ctx, request.ItemContext)
+	openingItemCosts, err := s.openingItemCosts(ctx, request.Patch, request.ItemContext)
 	if err != nil {
 		return nil, clickhouse.ChampionGuideData{}, err
 	}
@@ -663,11 +663,11 @@ func (s Server) queryScopedItemSlots(ctx context.Context, request itemSlotAnalyt
 	itemContext := normalizedItemContext(request.ItemContext, filters["role"])
 	includeJungle := itemContext == "JUNGLE"
 	includeSupport := itemContext == "SUPPORT"
-	buildItemIDs, err := s.static.BuildItemIDs(ctx, "", includeJungle, includeSupport)
+	buildItemIDs, err := s.static.BuildItemIDs(ctx, filters["patch"], includeJungle, includeSupport)
 	if err != nil {
 		return nil, err
 	}
-	startingItemIDs, err := s.static.StartingItemIDs(ctx, "", includeJungle, includeSupport)
+	startingItemIDs, err := s.static.StartingItemIDs(ctx, filters["patch"], includeJungle, includeSupport)
 	if err != nil {
 		return nil, err
 	}
@@ -681,10 +681,10 @@ func (s Server) queryScopedItemSlots(ctx context.Context, request itemSlotAnalyt
 	return scopedItemSlotRows(rows, itemSlotScope{Key: "requested", Label: "Requested sample"}), nil
 }
 
-func (s Server) openingItemCosts(ctx context.Context, itemContext string) (map[uint32]uint32, error) {
+func (s Server) openingItemCosts(ctx context.Context, patch, itemContext string) (map[uint32]uint32, error) {
 	includeJungle := itemContext == "JUNGLE"
 	includeSupport := itemContext == "SUPPORT"
-	return s.static.OpeningItemCosts(ctx, "", includeJungle, includeSupport)
+	return s.static.OpeningItemCosts(ctx, patch, includeJungle, includeSupport)
 }
 
 func itemSlotRowsResponse(scopedRows []scopedItemSlotRow) []map[string]any {

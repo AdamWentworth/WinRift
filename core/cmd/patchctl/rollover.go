@@ -56,6 +56,9 @@ func rolloverPatchWindow(
 		log.Printf("patch rollover no-op current_patch=%s target_patch=%s retention=%d", plan.CurrentPatch, plan.TargetPatch, normalizedRetention(retentionCount))
 		return nil
 	}
+	if err := checkCatalog(ctx, staticService, plan.CurrentPatch, plan.TargetPatch); err != nil {
+		log.Printf("patch rollover catalog warning: %v", err)
+	}
 
 	log.Printf(
 		"patch rollover start current_patch=%s target_patch=%s retention=%d archive_patches=%s",

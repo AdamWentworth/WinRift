@@ -99,6 +99,57 @@ func TestPatchTimelineMetricsFilterBothSidesAndCompileByRole(t *testing.T) {
 	}
 }
 
+func TestArchiveAlreadyPruned(t *testing.T) {
+	const queueID = uint16(420)
+	for _, tc := range []struct {
+		name      string
+		raw       []string
+		status    string
+		pruned    bool
+		wantError bool
+	}{
+		{name: "first pass", raw: []string{"BR1", "NA1"}},
+		{name: "season retry after first patch pruned", status: "closed", pruned: true},
+		{name: "incomplete snapshot", status: "compiling", wantError: true},
+		{name: "missing snapshot", wantError: true},
+		{name: "partial platform cleanup", raw: []string{"BR1"}, status: "closed", wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			rows := sqlmock.NewRows([]string{"platform"})
+			for _, p := range tc.raw {
+				rows.AddRow(p)
+			}
+			mock.ExpectQuery("SELECT DISTINCT platform FROM raw_matches").
+				WithArgs("16.24", queueID).WillReturnRows(rows)
+			platforms := []string{"BR1", "NA1"}
+			for _, p := range platforms[len(tc.raw):] {
+				status := sqlmock.NewRows([]string{"status"})
+				if tc.status != "" {
+					status.AddRow(tc.status)
+				}
+				mock.ExpectQuery("SELECT status FROM patch_snapshots FINAL").
+					WithArgs("16.24", p, queueID).WillReturnRows(status)
+				if tc.status != "closed" {
+					break
+				}
+			}
+			repo := &Repository{db: db}
+			got, err := repo.ArchiveAlreadyPruned(context.Background(), "16.24", platforms, queueID)
+			if got != tc.pruned || (err != nil) != tc.wantError {
+				t.Fatalf("pruned = %v, err = %v", got, err)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestDeleteRawPatchDataForPatchDropsRawPartitionsWhenAvailable(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
@@ -112,7 +163,7 @@ func TestDeleteRawPatchDataForPatchDropsRawPartitionsWhenAvailable(t *testing.T)
 	expectPatchClosed(mock, "16.10", "BR1", queueID)
 	expectPatchClosed(mock, "16.10", "NA1", queueID)
 
-	for _, table := range []string{"raw_timelines", "raw_matches"} {
+	for _, table := range []string{"raw_matches", "raw_timelines"} {
 		mock.ExpectQuery(regexp.QuoteMeta(`SELECT partition_key FROM system.tables WHERE database = currentDatabase() AND name = ?`)).
 			WithArgs(table).
 			WillReturnRows(sqlmock.NewRows([]string{"partition_key"}).AddRow("tuple(patch, queue_id)"))

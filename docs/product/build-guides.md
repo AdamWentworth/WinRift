@@ -45,9 +45,13 @@ Worker startup prewarms every canonical champion for the current patch and every
 
 ## Build Families
 
+The guide uses the Data Dragon revision for the patch supplying the displayed sample, including a previous-patch fallback. The roster used for navigation stays current. Refresh and archive jobs use the requested patch for item eligibility and opening costs. Existing archived bundles retain their previously computed results.
+
 Alternative tabs come from WinRift's stored corpus, not a runtime scrape of another guide site. The classifier ignores boots, starter items, jungle pets, support quest items, consumables, and common components when identifying a family.
 
 Labels are deliberately broad—such as AP, On Hit, Tank, Crit, Lethality, AD Bruiser, Enchanter, and Support Tank. Rows that resolve to the same player-facing identity are combined. The `Recommended` tab remains the highest-support broad setup; alternative tabs intentionally narrow to one observed family.
+
+When a build lacks a curated label, the guide can infer a broad family if two distinct core items share matching Data Dragon tags. Otherwise it falls back to known item names or the first named core item. If a selected stat shard moves outside its usual row, the guide shows the observed selection alone. Unknown shard artwork falls back to the numeric ID.
 
 Recommended item choices use a support-aware score so tiny hot samples do not outrank stable, high-volume choices. Build-specific skill orders require a minimum retained sample; below that floor, the page uses the champion-level skill order.
 

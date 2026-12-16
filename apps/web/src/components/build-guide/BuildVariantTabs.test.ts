@@ -28,6 +28,16 @@ function variant(overrides: Partial<ChampionGuideBuildVariant> & Pick<ChampionGu
 }
 
 describe('groupBuildVariantsForDisplay', () => {
+  it('recognizes unfamiliar core items from patch tags while preserving explicit labels', () => {
+    const items = { version: '16.24.1', data: { data: {
+      100: { name: 'New item', tags: ['Damage', 'CriticalStrike'] },
+      101: { name: 'New companion', tags: ['CriticalStrike'] },
+    } } };
+    expect(buildVariantLabel(variant({ variantKey: 'new' }), 0, items)).toBe('Crit');
+    expect(buildVariantLabel(variant({ variantKey: 'explicit', variantLabel: 'On Hit' }), 0, items)).toBe('On Hit');
+    expect(buildVariantLabel(variant({ variantKey: 'single', core2Signature: '100-100' }), 0, items)).not.toBe('Crit');
+  });
+
   it('merges repeated backend labels into one player-facing build tab', () => {
     const grouped = groupBuildVariantsForDisplay([
       variant({

@@ -89,7 +89,8 @@ export function parseRuneSignature(signature: string): ParsedRuneSignature {
     primaryStyleId: positiveNumber(primaryStyle),
     secondaryStyleId: positiveNumber(secondaryStyle),
     runeIds: splitNumbers(runes),
-    statPerks: splitNumbers(statPerks),
+    // A missing shard must not shift the other selections into a different row.
+    statPerks: statPerks ? statPerks.split('-').map((id) => positiveNumber(id) ?? 0) : [],
   };
 }
 

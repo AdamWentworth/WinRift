@@ -15,10 +15,11 @@ type RiotClient interface {
 }
 
 type Service struct {
-	riot          RiotClient
-	mu            sync.Mutex
-	latestVersion string
-	cache         map[string]any
+	riot       RiotClient
+	mu         sync.Mutex
+	versionsMu sync.Mutex
+	versions   []string
+	cache      map[string]any
 }
 
 type ChampionSplash struct {
@@ -40,13 +41,9 @@ func (s *Service) Get(ctx context.Context, kind, patch string) (map[string]any, 
 		"runes":           "runesReforged.json",
 		"summoner-spells": "summoner.json",
 	}
-	version := patch
-	if version == "" {
-		var err error
-		version, err = s.LatestVersion(ctx)
-		if err != nil {
-			return nil, err
-		}
+	version, err := s.resolveVersion(ctx, strings.TrimSpace(patch))
+	if err != nil {
+		return nil, err
 	}
 	key := version + ":" + kind
 	s.mu.Lock()
@@ -80,23 +77,33 @@ func (s *Service) Get(ctx context.Context, kind, patch string) (map[string]any, 
 }
 
 func (s *Service) LatestVersion(ctx context.Context) (string, error) {
-	s.mu.Lock()
-	if s.latestVersion != "" {
-		defer s.mu.Unlock()
-		return s.latestVersion, nil
+	return s.resolveVersion(ctx, "")
+}
+
+// Rollover restarts the service. Pin one newest-first version list for that lifetime.
+func (s *Service) resolveVersion(ctx context.Context, patch string) (string, error) {
+	s.versionsMu.Lock()
+	defer s.versionsMu.Unlock()
+	if len(s.versions) == 0 {
+		versions, err := s.riot.DataDragonVersions(ctx)
+		if err != nil {
+			return "", err
+		}
+		if len(versions) == 0 {
+			return "", fmt.Errorf("no Data Dragon versions returned")
+		}
+		s.versions = versions
 	}
-	s.mu.Unlock()
-	versions, err := s.riot.DataDragonVersions(ctx)
-	if err != nil {
-		return "", err
+	if patch == "" || patch == "ALL" {
+		return s.versions[0], nil
 	}
-	if len(versions) == 0 {
-		return "", fmt.Errorf("no Data Dragon versions returned")
+	bucket := strings.Count(patch, ".") == 1
+	for _, version := range s.versions {
+		if version == patch || (bucket && strings.HasPrefix(version, patch+".")) {
+			return version, nil
+		}
 	}
-	s.mu.Lock()
-	s.latestVersion = versions[0]
-	s.mu.Unlock()
-	return versions[0], nil
+	return "", fmt.Errorf("no Data Dragon version for patch %q", patch)
 }
 
 func (s *Service) ChampionSplashes(ctx context.Context, version string) ([]ChampionSplash, error) {

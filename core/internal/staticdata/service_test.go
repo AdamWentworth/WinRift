@@ -319,13 +319,39 @@ func itemFixture(totalGold int, purchasable bool, depth int, tags []string, into
 	return item
 }
 
+func TestPatchVersionsResolveAndCacheSeparately(t *testing.T) {
+	client := &fakeRiotClient{
+		versions: []string{"16.24.1", "16.10.2", "16.10.1", "16.1.1"},
+		calls:    map[string]int{}, payloads: map[string]any{"item.json": map[string]any{}},
+	}
+	s := NewService(client)
+	for _, tc := range []struct{ patch, version string }{
+		{"", "16.24.1"}, {"16.1", "16.1.1"}, {"16.10", "16.10.2"}, {"16.10.1", "16.10.1"}, {"16.10.2", "16.10.2"},
+	} {
+		got, err := s.Get(context.Background(), "items", tc.patch)
+		if err != nil || got["version"] != tc.version {
+			t.Fatalf("patch %q: got %v, %v; want %s", tc.patch, got, err, tc.version)
+		}
+	}
+	if _, err := s.Get(context.Background(), "items", "16.9"); err == nil {
+		t.Fatal("missing version silently used another patch")
+	}
+	if got := client.callCount("item.json"); got != 4 {
+		t.Fatalf("item calls = %d, want 4", got)
+	}
+}
+
 type fakeRiotClient struct {
+	versions []string
 	mu       sync.Mutex
 	payloads map[string]any
 	calls    map[string]int
 }
 
 func (f *fakeRiotClient) DataDragonVersions(context.Context) ([]string, error) {
+	if f.versions != nil {
+		return f.versions, nil
+	}
 	return []string{"16.10.1"}, nil
 }
 

@@ -49,6 +49,7 @@ class RefreshRiotKeyTests(unittest.TestCase):
                 fi
                 if [[ "${1:-}" == "compose" ]]; then
                   printf '%s\t%s\n' "${WINRIFT_CORE_IMAGE:-}" "$*" >>"${FAKE_DOCKER_LOG}"
+                  if [[ "$*" == *"-action latest-patch"* ]]; then echo 16.18; fi
                   exit 0
                 fi
                 exit 0
@@ -117,6 +118,34 @@ class RefreshRiotKeyTests(unittest.TestCase):
             for call in compose_calls:
                 selected_image, _ = call.split("\t", 1)
                 self.assertEqual(selected_image, expected_image)
+
+            self._write_executable(fake_bin / "flock", "#!/usr/bin/env bash\nexit 0\n")
+            self._write_executable(
+                root / "backup-rollover.py",
+                """\
+                #!/usr/bin/env bash
+                if [[ "$1" == capture ]]; then
+                  grep -qx "COLLECTOR_CURRENT_PATCH=$2" "$(dirname "$0")/.env" || exit 2
+                  echo "captured $2" >>"${FAKE_DOCKER_LOG}"
+                  exit 1
+                fi
+                """,
+            )
+
+            def refresh(args):
+                result = subprocess.run(args, input="RGAPI-refresh-test-1234567890\n", text=True,
+                                        capture_output=True, env=process_env, check=False)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                return result.stdout + result.stderr
+
+            refresh(command)
+            self.assertNotIn("captured", docker_log.read_text())
+            command.remove("--no-patch-rollover")
+            self.assertIn("WinRift backup warning:", refresh(command))
+            self.assertIn("already current", refresh(command))
+            lines = docker_log.read_text()
+            self.assertEqual(lines.count("captured 16.18"), 1)
+            self.assertLess(lines.index("-action rollover"), lines.index("captured 16.18"))
 
     @staticmethod
     def _write_executable(path, contents):

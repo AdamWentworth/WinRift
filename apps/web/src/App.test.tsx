@@ -2,8 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { getAnalyticsPatches, getBuildAdvice, getChampionGuideIndex, getChampionPageBundle, getChampionRoleRates, getLiveGame, getSummonerLeaderboard, getSummonerProfile, getWinConditionAnalysis, resolveAccountAlias, searchAccountAliases } from './api/client';
+import { getAnalyticsPatches, getBuildAdvice, getChampionGuideIndex, getChampionPageBundle, getChampionRoleRates, getChampions, getGuideMetadata, getLiveGame, getSummonerLeaderboard, getSummonerProfile, getWinConditionAnalysis, resolveAccountAlias, searchAccountAliases } from './api/client';
 import type { LiveGame } from './api/types';
+import { WinConditionPanel } from './components/live-match/WinConditionPanel';
 
 const withAbortSignal = () => expect.objectContaining({ signal: expect.any(AbortSignal) });
 const scrollToMock = vi.fn();
@@ -85,6 +86,15 @@ vi.mock('./api/client', () => ({
   getChampionGuide: vi.fn(async () => championGuideFixture()),
   getChampionGuideIndex: vi.fn(async () => championGuideIndexFixture()),
   getChampionPageBundle: vi.fn(async () => championPageBundleFixture()),
+  getGuideMetadata: vi.fn(async (patch: string) => {
+    const version = `${patch}.1`;
+    return {
+      champions: { ...await getChampions(), version },
+      items: { version, data: { data: {} } },
+      runes: { version, data: [] },
+      spells: { version, data: { data: {} } },
+    };
+  }),
   getAnalyticsPatches: vi.fn(async () => ({
     currentPatch: '16.10',
     queueId: 420,
@@ -188,6 +198,7 @@ describe('App', () => {
     vi.mocked(getChampionRoleRates).mockReset();
     vi.mocked(getChampionGuideIndex).mockReset();
     vi.mocked(getChampionPageBundle).mockReset();
+    vi.mocked(getGuideMetadata).mockClear();
     vi.mocked(getAnalyticsPatches).mockReset();
     vi.mocked(getBuildAdvice).mockReset();
     vi.mocked(getWinConditionAnalysis).mockReset();
@@ -387,6 +398,11 @@ describe('App', () => {
       withAbortSignal(),
     ));
     expect(await screen.findByText('16.16 guide data while 16.17 fills')).toBeInTheDocument();
+    await waitFor(() => expect(getGuideMetadata).toHaveBeenCalledWith('16.16', withAbortSignal()));
+    await waitFor(() => expect(document.querySelector('.guide-champion-card img')).toHaveAttribute('src', expect.stringContaining('/16.16.1/')));
+    fireEvent.change(patchSelect, { target: { value: '16.16' } });
+    await waitFor(() => expect(screen.queryByText('16.16 guide data while 16.17 fills')).not.toBeInTheDocument());
+    expect(document.querySelector('.guide-champion-card img')).toHaveAttribute('src', expect.stringContaining('/16.16.1/'));
     queryClient.clear();
   });
 
@@ -410,6 +426,18 @@ describe('App', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /Wukong/i })[0]);
     await waitFor(() => expect(screen.getByText('WinRift Build Atlas')).toBeInTheDocument());
     expect(window.location.pathname).toBe('/champions/MonkeyKing');
+    queryClient.clear();
+  });
+
+  it('links to the Flex emblem and keeps Flex separate from team conditions', async () => {
+    window.history.replaceState({}, '', '/win-conditions');
+    const { queryClient } = renderApp();
+    expect(await screen.findByText('Jack of all trades')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Flex guide' }));
+    expect(await screen.findByRole('heading', { name: 'Flex' })).toBeInTheDocument();
+    expect(screen.getByText('Jack of all trades')).toBeInTheDocument();
+    expect(document.querySelector('.win-condition-detail-title-row img')).toHaveAttribute('src', '/images/win_condition_icons/Flex-v2.webp');
+    expect(window.location.pathname).toBe('/flex');
     queryClient.clear();
   });
 
@@ -906,6 +934,13 @@ describe('App', () => {
       }), withAbortSignal());
     });
     queryClient.clear();
+  });
+
+  it('names an unscored champion instead of showing partial comparisons', async () => {
+    const analysis = { ...winConditionFixture, red: { ...winConditionFixture.red, missingChampionIds: [62, 9999] } };
+    render(<WinConditionPanel analysis={analysis} champions={await getChampions()} loading={false} yourSide="blue" />);
+    expect(screen.getByRole('status')).toHaveTextContent('Wukong, champion #9999');
+    expect(screen.queryByText("Your Team's Win Condition")).not.toBeInTheDocument();
   });
 
   it('shows live win condition stats', async () => {

@@ -136,6 +136,22 @@ func (s Server) analyticsWinConditions(w http.ResponseWriter, r *http.Request) {
 
 	blueProfile := s.winConds.TeamProfile(body.BlueChampionIDs)
 	redProfile := s.winConds.TeamProfile(body.RedChampionIDs)
+	if len(blueProfile.MissingChampionIDs) > 0 || len(redProfile.MissingChampionIDs) > 0 {
+		writeJSON(w, http.StatusOK, winConditionResponse{
+			CatalogPatch: s.winConds.CatalogPatch(),
+			Filters: winConditionFiltersResponse{
+				QueueID:      queueID,
+				Patch:        strings.TrimSpace(body.Patch),
+				RankBucket:   rankBucket,
+				MetricSource: "incomplete",
+			},
+			Blue:         blueProfile,
+			Red:          redProfile,
+			BlueMatchups: []winConditionMetricResponse{},
+			RedMatchups:  []winConditionMetricResponse{},
+		})
+		return
+	}
 	compiledRows, err := s.repo.QueryWinConditionMetrics(r.Context(), clickhouse.WinConditionMetricFilters{
 		QueueID:    queueID,
 		Patch:      strings.TrimSpace(body.Patch),
@@ -354,10 +370,10 @@ func buildWinConditionMatchups(rows []clickhouse.TeamCompositionRow, analyzer wi
 func historicalTeamsByMatch(rows []clickhouse.TeamCompositionRow, analyzer winconditions.Analyzer) map[string][]historicalTeamProfile {
 	out := make(map[string][]historicalTeamProfile)
 	for _, row := range rows {
-		out[row.MatchID] = append(out[row.MatchID], historicalTeamProfile{
-			row:     row,
-			profile: analyzer.TeamProfile(row.ChampionIDs),
-		})
+		profile := analyzer.TeamProfile(row.ChampionIDs)
+		if len(profile.MissingChampionIDs) == 0 {
+			out[row.MatchID] = append(out[row.MatchID], historicalTeamProfile{row: row, profile: profile})
+		}
 	}
 	return out
 }

@@ -16,7 +16,7 @@ import (
 )
 
 func main() {
-	action := flag.String("action", "", "one of: latest-patch, collecting, compile, archive, rollover, win-conditions, win-conditions-combined, item-slots, champion-guides, summoner-profiles, delete-raw")
+	action := flag.String("action", "", "one of: latest-patch, check-catalog, collecting, compile, archive, rollover, win-conditions, win-conditions-combined, item-slots, champion-guides, summoner-profiles, delete-raw")
 	patch := flag.String("patch", "", "patch bucket, for example 16.10. For rollover, this is the target patch and defaults to the latest Data Dragon patch.")
 	platform := flag.String("platform", "NA1", "platform route, or ALL for archive/delete-raw")
 	queueID := flag.Int("queue", 420, "queue id")
@@ -26,7 +26,7 @@ func main() {
 	flag.Parse()
 
 	if *action == "" || patchRequired(*action) && strings.TrimSpace(*patch) == "" {
-		fmt.Fprintln(os.Stderr, "usage: patchctl -action latest-patch|collecting|compile|archive|rollover|win-conditions|win-conditions-combined|item-slots|champion-guides|summoner-profiles|delete-raw [-patch 16.10] [-platform NA1|ALL] [-queue 420] [-retain-days 30] [-backfill] [-prune-raw=true]")
+		fmt.Fprintln(os.Stderr, "usage: patchctl -action latest-patch|check-catalog|collecting|compile|archive|rollover|win-conditions|win-conditions-combined|item-slots|champion-guides|summoner-profiles|delete-raw [-patch 16.10] [-platform NA1|ALL] [-queue 420] [-retain-days 30] [-backfill] [-prune-raw=true]")
 		os.Exit(2)
 	}
 
@@ -41,6 +41,13 @@ func main() {
 			log.Fatal(err)
 		}
 		fmt.Println(latestPatch)
+		return
+	}
+
+	if *action == "check-catalog" {
+		if err := checkCatalog(ctx, staticService, cfg.CollectorCurrentPatch, *patch); err != nil {
+			log.Fatal(err)
+		}
 		return
 	}
 
@@ -67,7 +74,7 @@ func main() {
 	case "win-conditions-combined":
 		err = repo.RefreshCombinedWinConditionMetrics(ctx, *patch, uint16(*queueID))
 	case "item-slots":
-		contexts, contextErr := itemSlotRefreshContexts(ctx, staticService)
+		contexts, contextErr := itemSlotRefreshContexts(ctx, staticService, *patch)
 		if contextErr != nil {
 			err = contextErr
 			break
@@ -75,7 +82,7 @@ func main() {
 		if err = repo.RefreshItemSlotAnalytics(ctx, *patch, uint16(*queueID), contexts); err != nil {
 			break
 		}
-		loadoutContexts, contextErr := startingLoadoutRefreshContexts(ctx, staticService)
+		loadoutContexts, contextErr := startingLoadoutRefreshContexts(ctx, staticService, *patch)
 		if contextErr != nil {
 			err = contextErr
 			break
@@ -113,7 +120,7 @@ func main() {
 
 func patchRequired(action string) bool {
 	switch strings.TrimSpace(action) {
-	case "latest-patch", "rollover", "summoner-profiles":
+	case "latest-patch", "check-catalog", "rollover", "summoner-profiles":
 		return false
 	default:
 		return true
@@ -127,6 +134,29 @@ func archivePatch(ctx context.Context, repo *clickhouse.Repository, staticServic
 	}
 	log.Printf("patch archive start patch=%s platforms=%s queue=%d prune_raw=%t", patch, strings.Join(platforms, ","), queueID, pruneRaw)
 
+	pruned, err := repo.ArchiveAlreadyPruned(ctx, patch, platforms, queueID)
+	if err != nil {
+		return err
+	}
+	if pruned {
+		log.Printf("patch archive preserving closed summaries patch=%s queue=%d", patch, queueID)
+	} else if err := compileArchive(ctx, repo, staticService, patch, platforms, queueID, retainedUntil); err != nil {
+		return err
+	}
+	if !pruneRaw {
+		return nil
+	}
+	if err := waitForMaintenancePressure(ctx, "raw-prune"); err != nil {
+		return err
+	}
+	log.Printf("patch archive raw prune patch=%s platform=%s queue=%d", patch, platform, queueID)
+	if err := deleteRawPatchData(ctx, repo, patch, platform, queueID); err != nil {
+		return fmt.Errorf("raw prune %s: %w", platform, err)
+	}
+	return nil
+}
+
+func compileArchive(ctx context.Context, repo *clickhouse.Repository, staticService *staticdata.Service, patch string, platforms []string, queueID uint16, retainedUntil time.Time) error {
 	if err := waitForMaintenancePressure(ctx, "participant-performance"); err != nil {
 		return err
 	}
@@ -148,14 +178,14 @@ func archivePatch(ctx context.Context, repo *clickhouse.Repository, staticServic
 	if err := waitForMaintenancePressure(ctx, "item-slot-analytics"); err != nil {
 		return err
 	}
-	itemContexts, err := itemSlotRefreshContexts(ctx, staticService)
+	itemContexts, err := itemSlotRefreshContexts(ctx, staticService, patch)
 	if err != nil {
 		return fmt.Errorf("item slot contexts: %w", err)
 	}
 	if err := repo.RefreshItemSlotAnalytics(ctx, patch, queueID, itemContexts); err != nil {
 		return fmt.Errorf("item slot analytics: %w", err)
 	}
-	loadoutContexts, err := startingLoadoutRefreshContexts(ctx, staticService)
+	loadoutContexts, err := startingLoadoutRefreshContexts(ctx, staticService, patch)
 	if err != nil {
 		return fmt.Errorf("starting loadout contexts: %w", err)
 	}
@@ -197,24 +227,6 @@ func archivePatch(ctx context.Context, repo *clickhouse.Repository, staticServic
 		return fmt.Errorf("combined win condition metrics: %w", err)
 	}
 	log.Printf("patch archive combined win condition summaries patch=%s complete", patch)
-	if pruneRaw {
-		if err := waitForMaintenancePressure(ctx, "raw-prune"); err != nil {
-			return err
-		}
-		if strings.EqualFold(strings.TrimSpace(platform), "ALL") {
-			log.Printf("patch archive raw prune patch=%s platform=ALL queue=%d", patch, queueID)
-			if err := repo.DeleteRawPatchDataForPatch(ctx, patch, queueID); err != nil {
-				return fmt.Errorf("raw prune ALL: %w", err)
-			}
-		} else {
-			for _, platform := range platforms {
-				log.Printf("patch archive raw prune patch=%s platform=%s queue=%d", patch, platform, queueID)
-				if err := repo.DeleteRawPatchData(ctx, patch, platform, queueID); err != nil {
-					return fmt.Errorf("raw prune %s: %w", platform, err)
-				}
-			}
-		}
-	}
 	return nil
 }
 
@@ -248,28 +260,28 @@ func patchPlatforms(ctx context.Context, repo *clickhouse.Repository, patch, pla
 	return []string{platform}, nil
 }
 
-func itemSlotRefreshContexts(ctx context.Context, staticService *staticdata.Service) ([]clickhouse.ItemSlotAnalyticsContext, error) {
-	defaultItems, err := staticService.BuildItemIDs(ctx, "", false, false)
+func itemSlotRefreshContexts(ctx context.Context, staticService *staticdata.Service, patch string) ([]clickhouse.ItemSlotAnalyticsContext, error) {
+	defaultItems, err := staticService.BuildItemIDs(ctx, patch, false, false)
 	if err != nil {
 		return nil, err
 	}
-	defaultStartingItems, err := staticService.StartingItemIDs(ctx, "", false, false)
+	defaultStartingItems, err := staticService.StartingItemIDs(ctx, patch, false, false)
 	if err != nil {
 		return nil, err
 	}
-	jungleItems, err := staticService.BuildItemIDs(ctx, "", true, false)
+	jungleItems, err := staticService.BuildItemIDs(ctx, patch, true, false)
 	if err != nil {
 		return nil, err
 	}
-	jungleStartingItems, err := staticService.StartingItemIDs(ctx, "", true, false)
+	jungleStartingItems, err := staticService.StartingItemIDs(ctx, patch, true, false)
 	if err != nil {
 		return nil, err
 	}
-	supportItems, err := staticService.BuildItemIDs(ctx, "", false, true)
+	supportItems, err := staticService.BuildItemIDs(ctx, patch, false, true)
 	if err != nil {
 		return nil, err
 	}
-	supportStartingItems, err := staticService.StartingItemIDs(ctx, "", false, true)
+	supportStartingItems, err := staticService.StartingItemIDs(ctx, patch, false, true)
 	if err != nil {
 		return nil, err
 	}
@@ -280,16 +292,16 @@ func itemSlotRefreshContexts(ctx context.Context, staticService *staticdata.Serv
 	}, nil
 }
 
-func startingLoadoutRefreshContexts(ctx context.Context, staticService *staticdata.Service) ([]clickhouse.StartingLoadoutAnalyticsContext, error) {
-	defaultCosts, err := staticService.OpeningItemCosts(ctx, "", false, false)
+func startingLoadoutRefreshContexts(ctx context.Context, staticService *staticdata.Service, patch string) ([]clickhouse.StartingLoadoutAnalyticsContext, error) {
+	defaultCosts, err := staticService.OpeningItemCosts(ctx, patch, false, false)
 	if err != nil {
 		return nil, err
 	}
-	jungleCosts, err := staticService.OpeningItemCosts(ctx, "", true, false)
+	jungleCosts, err := staticService.OpeningItemCosts(ctx, patch, true, false)
 	if err != nil {
 		return nil, err
 	}
-	supportCosts, err := staticService.OpeningItemCosts(ctx, "", false, true)
+	supportCosts, err := staticService.OpeningItemCosts(ctx, patch, false, true)
 	if err != nil {
 		return nil, err
 	}

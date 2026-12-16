@@ -1,6 +1,6 @@
 services:
   clickhouse:
-    image: clickhouse/clickhouse-server:24.12
+    image: ${WINRIFT_CLICKHOUSE_IMAGE:-clickhouse/clickhouse-server:26.3.77.6}
     container_name: winrift_clickhouse
     restart: unless-stopped
     cpus: "1.0"

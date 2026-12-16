@@ -82,10 +82,10 @@ CLICKHOUSE_USER=winrift
 CLICKHOUSE_PASSWORD=winrift
 
 CORS_ORIGINS=http://localhost:5173
-COLLECTOR_CURRENT_PATCH=16.17
+COLLECTOR_CURRENT_PATCH=16.24
 ```
 
-The collector patch is an explicit ingestion boundary rather than an automatic rollout. Update it deliberately when Riot advances to a new patch; frontend patch selection is driven by the API's current-patch response.
+The patch above is an example. Check `currentPatch` in `GET /api/analytics/patches` for the API's active boundary. Advance it through the [rollover procedure](../docs/collector-runbook.md#production-key-rotation-and-rollover).
 
 ### Important Runtime Knobs
 

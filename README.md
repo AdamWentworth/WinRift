@@ -129,7 +129,7 @@ python3 ops/prod/champion-page-perf-audit.py \
   --concurrency 4
 ```
 
-`COLLECTOR_CURRENT_PATCH` is an operator-controlled ingestion boundary. Production currently targets `16.17`; rollover tooling advances it deliberately when Riot publishes the next patch.
+`COLLECTOR_CURRENT_PATCH` sets the ingestion boundary. Check `currentPatch` in `GET /api/analytics/patches` for the running API's value. Advance it with the [rollover procedure](docs/collector-runbook.md#production-key-rotation-and-rollover) after checking the [maintenance checklist](docs/maintenance.md).
 
 ## Ownership
 

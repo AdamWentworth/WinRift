@@ -10,11 +10,11 @@ func TestChampionProfilesAreValid(t *testing.T) {
 	if catalog.SchemaVersion != 1 {
 		t.Fatalf("schema version = %d, want 1", catalog.SchemaVersion)
 	}
-	if catalog.Patch != "16.10.1" {
-		t.Fatalf("patch = %q, want 16.10.1", catalog.Patch)
+	if catalog.Patch != "16.24.1" {
+		t.Fatalf("patch = %q, want 16.24.1", catalog.Patch)
 	}
-	if len(catalog.Profiles) != 172 {
-		t.Fatalf("profiles = %d, want 172", len(catalog.Profiles))
+	if len(catalog.Profiles) != 173 {
+		t.Fatalf("profiles = %d, want 173", len(catalog.Profiles))
 	}
 
 	allowedWinConditions := map[string]bool{
@@ -95,6 +95,26 @@ func TestProposedChampionProfiles(t *testing.T) {
 		if got.ChampionID != want.ChampionID || got.IndividualWinCondition != want.IndividualWinCondition || got.Scores != want.Scores {
 			t.Fatalf("%s profile = %+v, want %+v", champion, got, want)
 		}
+	}
+}
+
+func TestNewChampionCoverage(t *testing.T) {
+	catalog, err := LoadCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	analyzer := NewAnalyzer(catalog)
+	locke := analyzer.profilesByID[805]
+	if locke.Champion != "Locke" || locke.IndividualWinCondition != "Pick" || locke.Source != "proposed-16.24.1" {
+		t.Fatalf("unexpected Locke profile: %+v", locke)
+	}
+	team := analyzer.TeamProfile([]uint16{805, 84, 89, 105, 127})
+	if team.Scores.Total() != 50 || len(team.MissingChampionIDs) != 0 {
+		t.Fatalf("expected five complete profiles: %+v", team)
+	}
+	partial := analyzer.TeamProfile([]uint16{65535, 84, 89, 105, 127})
+	if len(partial.MissingChampionIDs) != 1 || partial.MissingChampionIDs[0] != 65535 || len(partial.Axes) != 0 || partial.PrimaryCondition != "Unknown" {
+		t.Fatalf("partial team received a rating: %+v", partial)
 	}
 }
 

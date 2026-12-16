@@ -50,6 +50,12 @@ export function getChampions(options?: RequestOptions) {
   return request<ChampionData>('/api/static/champions', options);
 }
 
+export function getGuideMetadata(patch: string, options?: RequestOptions) {
+  return request<{ champions: ChampionData; items: ItemData; spells: SummonerSpellData; runes: RuneData }>(
+    `/api/static/guide?patch=${encodeURIComponent(patch)}`, options,
+  );
+}
+
 export function getChampionSplashes(options?: RequestOptions) {
   return request<ChampionSplashData>('/api/static/champion-splashes', options);
 }

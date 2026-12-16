@@ -41,10 +41,10 @@ Operational caches such as frontier state, account aliases, and rank snapshots a
 
 ## Patch Retention
 
-Production normally collects the current and immediately previous patch:
+The default window keeps up to two patches within one season. For example, these settings collect 16.24 and 16.23. Check the running worker before a rollover.
 
 ```text
-COLLECTOR_CURRENT_PATCH=16.17
+COLLECTOR_CURRENT_PATCH=16.24
 COLLECTOR_PATCH_RETENTION_COUNT=2
 ```
 
@@ -111,26 +111,33 @@ These tables contain diagnostics, not Riot match data or WinRift read models. Pr
 
 ## Backup and Restore
 
-Backups protect the database; closed-patch summaries limit how much must be restored. A backup target should be outside the active ClickHouse disk.
+### Rollover policy
 
-For a simple cold backup:
+The production key helper requests a backup only after a successful patch change. It archives departing patches, updates the boundary and captures the database before collection resumes. A background user service then transfers the files and checks them against the source. Key-only updates and repeated checks of the same patch skip capture.
 
-1. stop the app stack;
-2. archive the resolved ClickHouse volume or host-path directory;
-3. copy the archive to the backup target;
-4. restart ClickHouse and the API;
-5. verify health and representative read endpoints before starting the worker.
+Keep the **two newest verified generations** on the NAS with matching recovery packages in the restricted secrets area. No daily or weekly timer runs. Collection since the last successful backup can be lost in a server failure. A failed transfer preserves the local snapshot and earlier verified generations. A successful transfer frees local staging space.
 
-A restore drill follows the inverse order:
+Budget for the live database and a temporary snapshot on the server, plus room for merges. Allow the NAS to hold a third generation until verification finishes. Staging uses the native ClickHouse backup path under the data directory. The separate local `/backups` mount also shares the storage disk by default.
 
-1. stop the stack;
-2. preserve the existing data directory;
-3. restore into a clean ClickHouse path;
-4. start ClickHouse and the API only;
-5. verify table counts, patch metadata, and cached page endpoints;
-6. start the worker after the restored database is known good.
+### Restore drill and manual recovery
 
-Do not combine an uncertain restore with new collector writes.
+Use the private HomeOps WinRift recovery runbook for the exact server setup, protected configuration, retry commands and clean-host recovery. Rehearse after a database upgrade. For manual backups or a recovery drill, follow these steps.
+
+1. Record the running ClickHouse version, storage policies, table counts, retained patches and closed snapshots. Check available space on the server and NAS. For a consistent cut across tables at rollover, pause collection first.
+2. Create a [native database backup](https://clickhouse.com/docs/operations/backup) with a unique UTC name. A relative `File` destination resolves under ClickHouse's configured `backups.allowed_path`. Confirm its location before copying files. Wait for `BACKUP_CREATED` in `system.backups`.
+
+   ```sql
+   BACKUP DATABASE winrift TO File('winrift-<UTC-timestamp>') ASYNC;
+   SELECT id, status, num_files, total_size, error FROM system.backups;
+   ```
+
+3. Verify the expected NAS mount, share and destination before writing. Copy the entire backup, including `.backup`, to a new private staging directory. Compare a SHA-256 manifest generated at the source with the NAS files. Publish the directory only after verification. Keep credentials out of the database backup.
+4. Start an isolated instance of the same ClickHouse version with empty data and hot directories, the same storage policy and read-only access to the verified backup. Do not mount live data or connect a worker. Run `RESTORE DATABASE winrift FROM File('...')` there and wait for `RESTORED`.
+5. Compare the restored table inventory, raw match and timeline coverage, participant rows, closed snapshot totals and guide summaries. Allow for collection after the backup and TTL expiry. During recovery, verify API health and representative cached pages before restarting collection.
+
+A cold filesystem backup requires stopping writes and ClickHouse and copying **both** the main and hot data directories with their storage configuration. The hot directory can contain raw timelines.
+
+For count comparisons, `patch_snapshots.participants` estimates ten players per raw match. A match can lack a timeline or participant rows. Compare the actual `participants FINAL` rows with the source directly and check timeline coverage separately. A restored materialized view can have a different internal backing-table UUID.
 
 ## Long-Term Retention
 

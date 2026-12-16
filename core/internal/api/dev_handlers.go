@@ -265,21 +265,24 @@ func (s Server) refreshItemSlotAnalytics(w http.ResponseWriter, r *http.Request)
 	if queueID == 0 {
 		queueID = analytics.RankedSoloQueueID
 	}
-	contexts, err := s.itemSlotRefreshContexts(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	loadoutContexts, err := s.startingLoadoutRefreshContexts(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
+	var contexts []clickhouse.ItemSlotAnalyticsContext
+	var loadoutContexts []clickhouse.StartingLoadoutAnalyticsContext
 	refreshed := []string{}
 	for _, patch := range patches {
 		patch = strings.TrimSpace(patch)
 		if patch == "" {
 			continue
+		}
+		var err error
+		contexts, err = s.itemSlotRefreshContexts(r.Context(), patch)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		loadoutContexts, err = s.startingLoadoutRefreshContexts(r.Context(), patch)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
 		}
 		log.Printf("item slot analytics refresh start patch=%s queue=%d contexts=%d", patch, queueID, len(contexts))
 		if err := s.repo.RefreshItemSlotAnalytics(r.Context(), patch, queueID, contexts); err != nil {
@@ -412,28 +415,28 @@ func (s Server) refreshSummonerProfileAnalytics(w http.ResponseWriter, r *http.R
 	})
 }
 
-func (s Server) itemSlotRefreshContexts(ctx context.Context) ([]clickhouse.ItemSlotAnalyticsContext, error) {
-	defaultItems, err := s.static.BuildItemIDs(ctx, "", false, false)
+func (s Server) itemSlotRefreshContexts(ctx context.Context, patch string) ([]clickhouse.ItemSlotAnalyticsContext, error) {
+	defaultItems, err := s.static.BuildItemIDs(ctx, patch, false, false)
 	if err != nil {
 		return nil, err
 	}
-	defaultStartingItems, err := s.static.StartingItemIDs(ctx, "", false, false)
+	defaultStartingItems, err := s.static.StartingItemIDs(ctx, patch, false, false)
 	if err != nil {
 		return nil, err
 	}
-	jungleItems, err := s.static.BuildItemIDs(ctx, "", true, false)
+	jungleItems, err := s.static.BuildItemIDs(ctx, patch, true, false)
 	if err != nil {
 		return nil, err
 	}
-	jungleStartingItems, err := s.static.StartingItemIDs(ctx, "", true, false)
+	jungleStartingItems, err := s.static.StartingItemIDs(ctx, patch, true, false)
 	if err != nil {
 		return nil, err
 	}
-	supportItems, err := s.static.BuildItemIDs(ctx, "", false, true)
+	supportItems, err := s.static.BuildItemIDs(ctx, patch, false, true)
 	if err != nil {
 		return nil, err
 	}
-	supportStartingItems, err := s.static.StartingItemIDs(ctx, "", false, true)
+	supportStartingItems, err := s.static.StartingItemIDs(ctx, patch, false, true)
 	if err != nil {
 		return nil, err
 	}
@@ -444,16 +447,16 @@ func (s Server) itemSlotRefreshContexts(ctx context.Context) ([]clickhouse.ItemS
 	}, nil
 }
 
-func (s Server) startingLoadoutRefreshContexts(ctx context.Context) ([]clickhouse.StartingLoadoutAnalyticsContext, error) {
-	defaultCosts, err := s.static.OpeningItemCosts(ctx, "", false, false)
+func (s Server) startingLoadoutRefreshContexts(ctx context.Context, patch string) ([]clickhouse.StartingLoadoutAnalyticsContext, error) {
+	defaultCosts, err := s.static.OpeningItemCosts(ctx, patch, false, false)
 	if err != nil {
 		return nil, err
 	}
-	jungleCosts, err := s.static.OpeningItemCosts(ctx, "", true, false)
+	jungleCosts, err := s.static.OpeningItemCosts(ctx, patch, true, false)
 	if err != nil {
 		return nil, err
 	}
-	supportCosts, err := s.static.OpeningItemCosts(ctx, "", false, true)
+	supportCosts, err := s.static.OpeningItemCosts(ctx, patch, false, true)
 	if err != nil {
 		return nil, err
 	}

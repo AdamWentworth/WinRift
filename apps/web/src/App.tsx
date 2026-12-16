@@ -37,7 +37,7 @@ export function App() {
   const [summonerBackgroundChampionIds, setSummonerBackgroundChampionIds] = useState<number[]>([]);
   const [backgroundSplashCatalogEnabled, setBackgroundSplashCatalogEnabled] = useState(false);
   const routePath = pathForRoute(route);
-  const needsGameMetadata = (route.kind === 'summoner' && Boolean(route.gameName)) || (route.kind === 'champion' && Boolean(route.championSlug));
+  const needsGameMetadata = route.kind === 'summoner' && Boolean(route.gameName);
   const needsWinConditionDetailBackground = route.kind === 'win-condition-detail' || route.kind === 'flex-archetype';
   const champions = useQuery({ queryKey: ['champions'], queryFn: ({ signal }) => getChampions({ signal }), staleTime: queryStaleTime.static, gcTime: queryGcTime.static });
   const analyticsPatches = useQuery({
@@ -291,9 +291,6 @@ export function App() {
         ) : route.kind === 'champion' ? (
           <BuildGuidePage
             champions={champions.data}
-            items={items.data}
-            spells={spells.data}
-            runes={runes.data}
             initialChampionId={initialChampionId}
             analyticsPatch={activeAnalyticsPatch}
             analyticsFallbackPatch={championGuideFallbackPatch}

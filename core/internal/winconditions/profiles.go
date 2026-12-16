@@ -111,6 +111,15 @@ func (a Analyzer) TeamProfile(championIDs []uint16) TeamProfile {
 		scores.Control += profile.Scores.Control
 		scores.TeamFight += profile.Scores.TeamFight
 	}
+	if len(missing) != 0 {
+		return TeamProfile{
+			ChampionIDs:        append([]uint16(nil), championIDs...),
+			MissingChampionIDs: missing,
+			PrimaryCondition:   "Unknown",
+			Axes:               []AxisScore{},
+			Ratings:            map[string]string{},
+		}
+	}
 	primaryCondition, primaryScore := primaryCondition(scores, profiles)
 	ratings := scoreRatings(scores)
 	primaryRating := "D-"

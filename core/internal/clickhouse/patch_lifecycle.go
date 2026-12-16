@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -73,13 +74,36 @@ func (r *Repository) CompilePatchMetrics(ctx context.Context, patch, platform st
 	})
 }
 
+// ArchiveAlreadyPruned protects closed snapshots from being rebuilt with zero
+// matches when a later patch interrupts a multi-patch rollover.
+func (r *Repository) ArchiveAlreadyPruned(ctx context.Context, patch string, platforms []string, queueID uint16) (bool, error) {
+	raw, err := r.rawMatchPlatforms(ctx, patch, queueID)
+	if err != nil {
+		return false, err
+	}
+	pruned := 0
+	for _, platform := range platforms {
+		if slices.Contains(raw, platform) {
+			continue
+		}
+		if err := r.requirePatchClosed(ctx, patch, platform, queueID); err != nil {
+			return false, fmt.Errorf("cannot archive without raw matches: %w", err)
+		}
+		pruned++
+	}
+	if pruned > 0 && pruned != len(platforms) {
+		return false, fmt.Errorf("patch %s/%d has both retained and pruned platforms; archive retained platforms individually", patch, queueID)
+	}
+	return pruned > 0, nil
+}
+
 func (r *Repository) DeleteRawPatchData(ctx context.Context, patch, platform string, queueID uint16) error {
 	if err := r.requirePatchClosed(ctx, patch, platform, queueID); err != nil {
 		return err
 	}
 	statements := []string{
-		`ALTER TABLE raw_timelines DELETE WHERE patch = ? AND platform = ? AND queue_id = ?`,
 		`ALTER TABLE raw_matches DELETE WHERE patch = ? AND platform = ? AND queue_id = ?`,
+		`ALTER TABLE raw_timelines DELETE WHERE patch = ? AND platform = ? AND queue_id = ?`,
 		`ALTER TABLE timeline_participant_frames DELETE WHERE patch = ? AND platform = ? AND queue_id = ?`,
 		`ALTER TABLE timeline_item_events DELETE WHERE patch = ? AND platform = ? AND queue_id = ?`,
 		`ALTER TABLE timeline_skill_events DELETE WHERE patch = ? AND platform = ? AND queue_id = ?`,
@@ -120,7 +144,8 @@ func (r *Repository) DeleteRawPatchDataForPatch(ctx context.Context, patch strin
 		}
 	}
 
-	rawTables := []string{"raw_timelines", "raw_matches"}
+	// Remove matches first so a retry can resume pruning without recompiling.
+	rawTables := []string{"raw_matches", "raw_timelines"}
 	for _, table := range rawTables {
 		if err := retryPatchMaintenanceStep(ctx, "raw prune table="+table, func() error {
 			return r.deleteRawTablePatchData(ctx, table, patch, queueID)

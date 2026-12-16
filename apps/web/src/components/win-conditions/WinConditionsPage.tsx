@@ -1,4 +1,4 @@
-import { ArrowRight, BarChart3, BookOpen, MousePointer2, ShieldAlert, Shuffle } from 'lucide-react';
+import { ArrowRight, BarChart3, BookOpen, MousePointer2, ShieldAlert } from 'lucide-react';
 import { useMemo } from 'react';
 import type { CSSProperties } from 'react';
 import type { Champion, ChampionData } from '../../api/types';
@@ -126,7 +126,7 @@ export function WinConditionsPage({ champions, onSelectChampion, onSelectConditi
         style={{ '--condition-accent': flexDefinition.accent } as CSSProperties}
       >
         <div className="win-condition-flex-copy">
-          <SectionKicker icon={Shuffle} label="Special Archetype" />
+          <SectionKicker {...visualForHeader('Special Archetype')} label="Special Archetype" />
           <header>
             <img src={conditionIconUrl(flexDefinition.key)} alt="" />
             <div>
@@ -136,8 +136,7 @@ export function WinConditionsPage({ champions, onSelectChampion, onSelectConditi
           </header>
           <p className="win-condition-main-copy">{flexDefinition.plainEnglish}</p>
           <p>
-            Think of Flex as draft glue. It is useful because it can connect your main plan to a secondary plan, but it
-            still needs the team to commit to a real pressure point once the game state becomes clear.
+            A Flex champion might help catch an isolated opponent early, then protect a fed teammate in a late team fight.
           </p>
           <button className="win-condition-guide-link" onClick={onSelectFlex} type="button">
             Open Flex guide

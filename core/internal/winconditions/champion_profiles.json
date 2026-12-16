@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "patch": "16.10.1",
+  "patch": "16.24.1",
   "axes": [
     "SplitPush",
     "Pick",
@@ -968,6 +968,19 @@
         "pick": 2,
         "siege": 1,
         "control": 4,
+        "teamfight": 3
+      }
+    },
+    {
+      "champion": "Locke",
+      "championId": 805,
+      "individualWinCondition": "Pick",
+      "source": "proposed-16.24.1",
+      "scores": {
+        "splitpush": 2,
+        "pick": 4,
+        "siege": 0,
+        "control": 1,
         "teamfight": 3
       }
     },

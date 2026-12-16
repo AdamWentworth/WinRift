@@ -40,6 +40,7 @@ export function WinConditionFocusedView({
         {ready ? (
           <WinConditionPanel
             analysis={analysis}
+            champions={champions}
             yourSide={yourSide}
             loading={loading}
             error={error}

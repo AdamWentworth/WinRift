@@ -2,8 +2,8 @@ import { Database, Filter, Search, Shield } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { getChampionPageBundle } from '../api/client';
-import type { AnalyticsPatchStat, BuildAdviceResponse, Champion, ChampionData, ChampionGuideBuildVariant, ChampionGuideResponse, ChampionGuideSummary, ChampionRoleRate, ItemData, RuneData, SummonerSpellData } from '../api/types';
+import { getChampionPageBundle, getGuideMetadata } from '../api/client';
+import type { AnalyticsPatchStat, BuildAdviceResponse, Champion, ChampionData, ChampionGuideBuildVariant, ChampionGuideResponse, ChampionGuideSummary, ChampionRoleRate } from '../api/types';
 import {
   championAbilityImageUrl,
   championByKey,
@@ -13,7 +13,7 @@ import {
 } from '../lib/staticData';
 import { itemContextForRole, mainChampionRole } from '../lib/championRoles';
 import { patchBucketFromVersion } from '../lib/patches';
-import { queryStaleTime } from '../lib/queryPolicies';
+import { queryGcTime, queryStaleTime } from '../lib/queryPolicies';
 import { CHAMPION_PAGE_QUERY_VERSION } from '../lib/queryVersions';
 import { ROLE_OPTIONS, RoleIcon, roleLabel } from '../lib/roles';
 import { championTier } from '../lib/tiers';
@@ -42,9 +42,6 @@ const DEFAULT_QUEUE_ID = 420;
 
 type Props = {
   champions?: ChampionData;
-  items?: ItemData;
-  spells?: SummonerSpellData;
-  runes?: RuneData;
   initialChampionId?: number;
   analyticsPatch?: string;
   analyticsFallbackPatch?: string;
@@ -57,10 +54,7 @@ type Props = {
 };
 
 export function BuildGuidePage({
-  champions,
-  items,
-  spells,
-  runes,
+  champions: roster,
   initialChampionId,
   analyticsPatch,
   analyticsFallbackPatch = '',
@@ -71,7 +65,7 @@ export function BuildGuidePage({
   onAnalyticsPatchChange,
   onChampionChange,
 }: Props) {
-  const championsByName = useMemo(() => championList(champions), [champions]);
+  const championsByName = useMemo(() => championList(roster), [roster]);
   const defaultChampionId = useMemo(() => {
     const wukong = championsByName.find((champion) => champion.id === 'MonkeyKing');
     return Number(wukong?.key ?? championsByName[0]?.key ?? 0);
@@ -82,9 +76,7 @@ export function BuildGuidePage({
   const [rankBucket, setRankBucket] = useState('');
   const [opponentChampionId, setOpponentChampionId] = useState(0);
   const [selectedBuildVariantKey, setSelectedBuildVariantKey] = useState('');
-  const patch = analyticsPatch ?? patchBucketFromVersion(champions?.version);
-  const champion = championByKey(champions, championId);
-  const opponent = opponentChampionId ? championByKey(champions, opponentChampionId) : undefined;
+  const patch = analyticsPatch ?? patchBucketFromVersion(roster?.version);
   const seededRoleRates = useMemo(() => (
     roleRates?.filter((row) => row.championId === championId) ?? []
   ), [championId, roleRates]);
@@ -143,6 +135,18 @@ export function BuildGuidePage({
   const fallbackInUse = Boolean(fallbackPageQuery.data && fallbackPageQuery.data.guide.summary.games > 0);
   const pageBundle = fallbackInUse ? fallbackPageQuery.data : primaryBundle;
   const effectiveDataPatch = fallbackInUse ? analyticsFallbackPatch : patch;
+  const metadata = useQuery({
+    queryKey: ['guide-metadata', effectiveDataPatch],
+    queryFn: ({ signal }) => getGuideMetadata(effectiveDataPatch, { signal }),
+    enabled: Boolean(effectiveDataPatch),
+    staleTime: queryStaleTime.static,
+    gcTime: queryGcTime.medium,
+  });
+  const { items, spells, runes } = metadata.data ?? {};
+  const champions = metadata.data?.champions ?? (patchBucketFromVersion(roster?.version) === effectiveDataPatch ? roster : undefined);
+  const champion = championByKey(champions, championId);
+  const championName = champion?.name ?? championByKey(roster, championId)?.name;
+  const opponent = opponentChampionId ? championByKey(champions, opponentChampionId) : undefined;
   const bundleRoleRates = pageBundle?.roleRates.results ?? [];
   const activeRoleRates = seededRoleRates.length ? seededRoleRates : bundleRoleRates;
   const mainRole = useMemo(() => mainChampionRole(activeRoleRates, championId), [activeRoleRates, championId]);
@@ -153,18 +157,18 @@ export function BuildGuidePage({
   const showGuideData = Boolean(pageBundle) || visibleLoading;
 
   useEffect(() => {
-    if (initialChampionId && championByKey(champions, initialChampionId) && initialChampionId !== championId) {
+    if (initialChampionId && championByKey(roster, initialChampionId) && initialChampionId !== championId) {
       setRoleTouched(false);
       setRole('');
       setChampionId(initialChampionId);
       return;
     }
-    if (defaultChampionId && !championByKey(champions, championId)) {
+    if (defaultChampionId && !championByKey(roster, championId)) {
       setRoleTouched(false);
       setRole('');
       setChampionId(defaultChampionId);
     }
-  }, [champions, championId, defaultChampionId, initialChampionId]);
+  }, [roster, championId, defaultChampionId, initialChampionId]);
 
   useEffect(() => {
     setRoleTouched(false);
@@ -179,7 +183,7 @@ export function BuildGuidePage({
     setRoleTouched(false);
     setRole('');
     setChampionId(value);
-    const nextChampion = championByKey(champions, value);
+    const nextChampion = championByKey(roster, value);
     if (nextChampion) {
       onChampionChange?.(nextChampion);
     }
@@ -227,7 +231,7 @@ export function BuildGuidePage({
   const heroGamesLabel = pageBundle
     ? `${formatNumber(currentCoverage?.games ?? 0)} role games`
     : visibleLoading ? 'Loading role sample' : '\u00a0';
-  const sampleContext = opponent ? `${champion?.name ?? championId} vs ${opponent.name}` : `${champion?.name ?? championId} overall`;
+  const sampleContext = opponent ? `${championName ?? championId} vs ${opponent.name}` : `${championName ?? championId} overall`;
 
   return (
     <section className="build-guide-page">
@@ -240,7 +244,7 @@ export function BuildGuidePage({
           <div className="guide-title-block">
             <span className="guide-kicker">WinRift Build Atlas</span>
             <h2>
-              <span>{champion?.name ?? 'Champion'}</span> <em><RoleIcon role={displayRole} /> {titleRole} patterns</em>
+              <span>{championName ?? 'Champion'}</span> <em><RoleIcon role={displayRole} /> {titleRole} patterns</em>
             </h2>
             <div className="guide-ability-row">
               <AbilityIcon champions={champions} ability={champion?.passive} label="P" />
@@ -283,6 +287,9 @@ export function BuildGuidePage({
         onOpponentChange={setOpponentChampionId}
       />
 
+      {metadata.isError && (
+        <p role="status">Game data for patch {effectiveDataPatch} is unavailable. Some names and icons may be missing.</p>
+      )}
       {showGuideData ? (
         <>
           <GuideStats guide={guideForBuilds} loading={visibleLoading} />

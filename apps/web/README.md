@@ -96,6 +96,7 @@ The app uses browser history directly instead of a router package. Route parsing
 The main API calls are:
 
 - `GET /api/static/champions`
+- `GET /api/static/guide?patch=16.24` returns the champions, items, rune trees and spells for the guide sample.
 - `GET /api/static/items`
 - `GET /api/static/runes`
 - `GET /api/static/summoner-spells`
